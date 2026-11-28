@@ -42,7 +42,7 @@ test("complete provisional tarmac quote on mobile", async ({ page }) => {
   await expect(page.getByText(/£[0-9]/).first()).toBeVisible();
   await expect(page.getByText(/inc\. VAT|Ex VAT|Travel|live pricing|not saved yet/i)).toHaveCount(0);
   await expect(page.getByText("Visit 1 — Cleaning and preparation")).toBeVisible();
-  await expect(page.getByText("Visit 2 — Restoration coating")).toBeVisible();
+  await expect(page.getByText("Visit 2 — Marl Coatings tarmac recolouring", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Book me in ASAP" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Request a callback" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Email me my estimate" })).toBeVisible();
