@@ -187,7 +187,15 @@ export function QuoteWizard() {
       /* ignore */
     }
     const fromUrl = searchParams.get("service");
-    if (fromUrl) patch({ service_slug: fromUrl });
+    const surfaceFromUrl: Record<string, string> = {
+      "tarmac-driveway-restoration": "tarmac",
+      "block-paving-cleaning-sealing": "block_paving",
+      "imprinted-concrete-restoration": "imprinted_concrete",
+      "imprinted-concrete-colour-restoration": "imprinted_concrete",
+    };
+    if (fromUrl && surfaceFromUrl[fromUrl]) {
+      setState(previous => ({ ...previous, service_slug: fromUrl, surface_type: surfaceFromUrl[fromUrl] }));
+    }
     void trackFunnel("quote_start", 0);
   }, [searchParams]);
 
