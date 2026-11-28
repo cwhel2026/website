@@ -10,6 +10,7 @@ from app.models.pricing import PricingProfile, PricingRule, PricingRuleType
 from app.models.quotation import SurfaceCondition
 from app.models.service import Service, ServiceCategory, SurfaceType
 from app.models.territory import Territory
+from app.services.restoration_materials import MaterialSpec, estimate_materials
 
 
 def money(value: Decimal) -> Decimal:
@@ -62,6 +63,7 @@ class PricingInput:
     charge_vat: bool = False
     vat_rate: Decimal = Decimal("0")
     driving_hours_one_way: Decimal | None = None
+    material_specs: list[MaterialSpec] | None = None
 
 
 @dataclass
@@ -273,6 +275,12 @@ async def calculate_quotation(
     if coating_charge > 0:
         materials_cost += money(total_area * Decimal("1.10"))
 
+    material_plan = None
+    if approved and data.material_specs is not None:
+        material_plan = estimate_materials(data.service.slug, total_area, data.material_specs)
+        materials_cost = Decimal(material_plan['consumed_cost_gbp'])
+        materials_per_sqm = money(materials_cost / total_area)
+
     total_cost = money(labour_cost + materials_cost + travel)
     revenue_ex_vat = money(total_payable - vat_gbp)
     contribution = money(revenue_ex_vat - total_cost)
@@ -335,7 +343,10 @@ async def calculate_quotation(
             "labour_gbp": float(labour_cost),
             "materials_gbp": float(materials_cost),
             "materials_per_sqm": float(materials_per_sqm),
-            "materials_basis": "Provisional retail cost allowance" if approved else "Legacy estimate",
+            "materials_basis": "Configured product consumption" if material_plan is not None else ("Provisional retail cost allowance" if approved else "Legacy estimate"),
+            "material_plan": material_plan,
+            "contribution_gbp": float(contribution),
+            "total_cost_gbp": float(total_cost),
             "travel_gbp": float(travel),
         },
         "margin_ratio": float(margin_ratio),
