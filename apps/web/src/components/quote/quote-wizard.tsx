@@ -13,12 +13,11 @@ const STEPS = ["Location", "Surface", "Measurements", "Condition", "Preparation"
 
 function publicQuoteError(message: string): string {
   if (message.toLowerCase().includes("not configured")) {
-    return "There is no published price for this surface yet. Tarmac restoration can be estimated now. We will not invent a price, and this does not confirm a booking.";
+    return "An instant price is not available for this request right now. Please contact us for a personalised estimate.";
   }
   return message;
 }
 
-type Service = { slug: string; name: string };
 type Section = { label: string; length_m: string; width_m: string; area_sqm: string };
 
 type QuoteState = {
@@ -97,6 +96,14 @@ const SURFACE_TYPES = [
   { value: "other", label: "Not sure", hint: "We will confirm on site." },
 ];
 
+function surfaceService(surface: string): string {
+  return ({tarmac:"tarmac-driveway-restoration",block_paving:"block-paving-cleaning-sealing",imprinted_concrete:"imprinted-concrete-restoration"} as Record<string,string>)[surface] ?? "";
+}
+const CONDITION_LABELS: Record<string,string[]> = {
+  tarmac:["Good: light fading","Fair: visible fading or wear","Poor: cracks, moss or oil stains","Heavily degraded: loose or crumbling tarmac"],
+  block_paving:["Good: light dirt","Fair: weeds or missing joint sand","Poor: heavy weeds, stains or uneven blocks","Heavily degraded: widespread movement or damage"],
+  imprinted_concrete:["Good: light fading","Fair: worn or dull sealer","Poor: peeling sealer, stains or cracks","Heavily degraded: extensive surface damage"],
+};
 const CONDITIONS = [
   { value: "good", label: "Good — light fading" },
   { value: "fair", label: "Fair — visible wear" },
@@ -137,7 +144,7 @@ export function QuoteWizard() {
   const searchParams = useSearchParams();
   const [step, setStep] = useState(0);
   const [state, setState] = useState<QuoteState>(() => defaultState(searchParams.get("postcode") ?? ""));
-  const [services, setServices] = useState<Service[]>([]);
+  
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [provisional, setProvisional] = useState<ProvisionalQuotation | null>(null);
@@ -179,9 +186,6 @@ export function QuoteWizard() {
     } catch {
       /* ignore */
     }
-    apiGet<Service[]>("/api/v1/services")
-      .then(setServices)
-      .catch(() => setServices([]));
     const fromUrl = searchParams.get("service");
     if (fromUrl) patch({ service_slug: fromUrl });
     void trackFunnel("quote_start", 0);
@@ -193,18 +197,10 @@ export function QuoteWizard() {
 
   /** Session drafts may keep old marketing slugs (e.g. tarmac-restoration); align with the live catalogue. */
   useEffect(() => {
-    if (services.length === 0) return;
-    const slugs = new Set(services.map((s) => s.slug));
-    if (slugs.has(state.service_slug)) return;
-    const tarmac =
-      services.find((s) => s.slug.includes("tarmac-driveway")) ??
-      services.find((s) => s.slug.includes("tarmac"));
-    const match =
-      state.surface_type === "tarmac"
-        ? tarmac
-        : services.find((s) => s.slug.includes(state.surface_type.replace("_", "-")));
-    patch({ service_slug: match?.slug ?? services[0].slug });
-  }, [services, state.service_slug, state.surface_type]);
+    const expected = surfaceService(state.surface_type);
+    if (state.surface_type === "imprinted_concrete" && state.service_slug === "imprinted-concrete-colour-restoration") return;
+    if (state.service_slug !== expected) patch({service_slug:expected});
+  }, [state.service_slug, state.surface_type]);
 
   useEffect(() => {
     setProvisional(null);
@@ -343,6 +339,7 @@ export function QuoteWizard() {
 
   function next() {
     void trackFunnel("quote_step", step);
+    if (step === 1 && !surfaceService(state.surface_type)) return;
     if (step === 4 && totalSqm <= 0) {
       setError("Enter at least one measurement section before continuing.");
       return;
@@ -484,7 +481,7 @@ export function QuoteWizard() {
         <p className="section-eyebrow">Instant estimate</p>
         <h1 className="mt-2 font-display text-3xl font-medium text-brand-ink md:text-4xl">Your instant estimate</h1>
         <p className="mt-3 max-w-xl text-sm leading-relaxed text-brand-ink/70">
-          One total for tarmac restoration. Photographs can upload while you continue. A price is never held for image analysis.
+          One total for your selected restoration. Photographs can upload while you continue. A price is never held for image analysis.
         </p>
 
         <div className="mt-6" aria-label="Progress">
@@ -524,7 +521,7 @@ export function QuoteWizard() {
               onCheck={checkCoverage}
             />
           )}
-          {step === 1 && <StepSurface state={state} patch={patch} services={services} />}
+          {step === 1 && <StepSurface state={state} patch={patch} />}
           {step === 2 && (
             <StepMeasurements state={state} patch={patch} totalSqm={totalSqm} />
           )}
@@ -637,54 +634,21 @@ function StepLocation({
   );
 }
 
-function StepSurface({
-  state,
-  patch,
-  services,
-}: {
-  state: QuoteState;
-  patch: (p: Partial<QuoteState>) => void;
-  services: Service[];
-}) {
-  return (
-    <div>
-      <h2 className="font-display text-xl font-semibold">Surface & service</h2>
-      <div className="mt-6 grid gap-3 sm:grid-cols-2">
-        {SURFACE_TYPES.map((s) => (
-          <button
-            key={s.value}
-            type="button"
-            onClick={() => patch({ surface_type: s.value, service_slug: s.value === "tarmac" ? "tarmac-driveway-restoration" : s.value === "block_paving" ? "block-paving-cleaning-sealing" : s.value === "imprinted_concrete" ? "imprinted-concrete-restoration" : state.service_slug, requires_washing: true, customer_washed_already: false })}
-            className={`min-h-12 border p-4 text-left transition ${
-              state.surface_type === s.value ? "border-brand-ink bg-brand-paper" : "border-brand-line"
-            }`}
-          >
-            <span className="font-semibold">{s.label}</span>
-            <span className="mt-1 block text-xs text-asphalt/65">{s.hint}</span>
-          </button>
-        ))}
-      </div>
-      <label className="mt-6 block text-sm font-medium">
-        Service
-        <select
-          value={state.service_slug}
-          onChange={(e) => patch({ service_slug: e.target.value })}
-          className="mt-1 w-full border border-brand-line bg-white px-4 py-3"
-        >
-          {services.map((s) => (
-            <option key={s.slug} value={s.slug}>
-              {s.name}
-            </option>
-          ))}
-        </select>
-      </label>
-      {state.service_slug && state.service_slug !== "tarmac-restoration" ? (
-        <p className="mt-3 text-sm leading-relaxed text-brand-ink/75">
-          Restoration includes cleaning and preparation, followed by a separate restoration visit. Continuing does not confirm a booking.
-        </p>
-      ) : null}
+function StepSurface({state, patch}: {state: QuoteState; patch: (p: Partial<QuoteState>) => void}) {
+  return <div>
+    <h2 className="font-display text-xl font-semibold">Choose your surface</h2>
+    <div className="mt-6 grid gap-3 sm:grid-cols-2">
+      {SURFACE_TYPES.map(s => <button key={s.value} type="button" aria-pressed={state.surface_type === s.value}
+        onClick={() => patch({surface_type:s.value, service_slug: surfaceService(s.value), surface_condition:"fair", visible_damage:"", requires_washing:true, customer_washed_already:false})}
+        className={`min-h-12 border p-4 text-left transition ${state.surface_type === s.value ? "border-brand-ink bg-brand-paper" : "border-brand-line"}`}>
+        <span className="font-semibold">{s.label}</span><span className="mt-1 block text-xs text-asphalt/65">{s.hint}</span>
+      </button>)}
     </div>
-  );
+    {state.surface_type === "imprinted_concrete" && <fieldset className="mt-6 space-y-3"><legend className="font-semibold">Choose your finish</legend>
+      { [["imprinted-concrete-restoration","Clear resealing"],["imprinted-concrete-colour-restoration","Colour restoration and resealing"]].map(([slug,label]) => <label key={slug} className="flex gap-3"><input type="radio" name="finish" checked={state.service_slug===slug} onChange={()=>patch({service_slug:slug})}/>{label}</label>)}
+    </fieldset>}
+    {["other","concrete"].includes(state.surface_type) ? <p className="mt-4 text-sm">Please <Link href="/contact" className="underline">contact us for an assessment</Link>. An instant price is not available for this surface.</p> : <p className="mt-4 text-sm">Professional preparation and restoration are included. Continuing does not confirm a booking.</p>}
+  </div>;
 }
 
 function StepMeasurements({
@@ -777,7 +741,7 @@ function StepCondition({
       <h2 className="font-display text-xl font-semibold">Surface condition</h2>
       <ConditionRadios state={state} patch={patch} />
       <label className="mt-6 block text-sm">
-        Notes on cracks, oil, moss or coatings (optional)
+        {state.surface_type === "block_paving" ? "Notes on weeds, loose blocks or missing sand (optional)" : state.surface_type === "imprinted_concrete" ? "Notes on fading, peeling sealer or cracks (optional)" : "Notes on cracks, oil or moss (optional)"}
         <textarea
           value={state.visible_damage}
           onChange={(e) => patch({ visible_damage: e.target.value })}
@@ -798,7 +762,7 @@ function ConditionRadios({
 }) {
   return (
     <div className="mt-4 space-y-2">
-      {CONDITIONS.map((c) => (
+      {CONDITIONS.map((c, index) => (
         <label key={c.value} className="flex cursor-pointer items-center gap-3 rounded-lg border border-stone-line px-4 py-3">
           <input
             type="radio"
@@ -806,7 +770,7 @@ function ConditionRadios({
             checked={state.surface_condition === c.value}
             onChange={() => patch({ surface_condition: c.value })}
           />
-          {c.label}
+          {CONDITION_LABELS[state.surface_type]?.[index] ?? c.label}
         </label>
       ))}
     </div>
@@ -821,7 +785,7 @@ function StepPrep({
   patch: (p: Partial<QuoteState>) => void;
 }) {
   if (["tarmac-driveway-restoration", "block-paving-cleaning-sealing", "imprinted-concrete-restoration", "imprinted-concrete-colour-restoration"].includes(state.service_slug)) {
-    return <div><h2 className="font-display text-xl font-semibold">Preparation</h2><p className="mt-3 text-sm">Professional pressure washing and preparation are included. We return for restoration once the surface is dry and conditions are suitable.</p></div>;
+    return <div><h2 className="font-display text-xl font-semibold">Preparation</h2><p className="mt-3 text-sm">{state.surface_type === "block_paving" ? "We clean the paving first, then return when dry to resand and seal." : state.surface_type === "imprinted_concrete" ? "We clean and prepare the concrete first, then return when dry for your chosen finish." : "We pressure wash and prepare the tarmac first, then return when dry to restore its colour."}</p></div>;
   }
   return (
     <div>
