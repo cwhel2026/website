@@ -96,6 +96,7 @@ export const NAV_SECTIONS: NavSection[] = [
       { href: "/dashboard/territories", label: "Territories" },
       { href: "/dashboard/field", label: "Field (mobile)" },
       { href: "/dashboard/inventory", label: "Inventory" },
+      { href: "/dashboard/restoration-materials", label: "Materials & suppliers" },
     ],
   },
   {
