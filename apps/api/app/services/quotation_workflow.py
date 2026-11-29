@@ -281,12 +281,13 @@ async def price_quotation_inputs(
     # Repair allowance is added only after the area discount is frozen on the
     # restoration portion. Include its value in the fingerprint so an owner
     # policy change cannot silently alter the price between preview and submit.
-    allowance = await repair_allowance(db, service.slug, surface_condition)
-    apply_repair_allowance(pricing, surface_condition, allowance)
-    fingerprint = quotation_input_fingerprint({
-        "restoration_fingerprint": fingerprint,
-        "repair_allowance_gbp": str(allowance),
-    })
+    if service.slug == "tarmac-driveway-restoration":
+        allowance = await repair_allowance(db, service.slug, surface_condition)
+        apply_repair_allowance(pricing, surface_condition, allowance)
+        fingerprint = quotation_input_fingerprint({
+            "restoration_fingerprint": fingerprint,
+            "repair_allowance_gbp": str(allowance),
+        })
     return pricing, fingerprint, True, unsupported_reason, territory
 
 
