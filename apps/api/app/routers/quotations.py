@@ -325,7 +325,11 @@ async def manually_override_quotation_volume_discount(
     old_discount = breakdown.get("volume_discount") or {}
     original = Decimal(str(old_discount.get("original_gbp", quotation.total_inc_vat_gbp)))
     saving = ManualVolumeDiscountIn._money(original * percent / Decimal("100"))
-    new_total = original - saving
+    # Discounts apply to restoration only. Preserve the separate repair line.
+    repair = breakdown.get("repair_allowance") or {}
+    repair_amount = Decimal(str(repair.get("revised_gbp", repair.get("provisional_gbp", 0))))
+    new_restoration = original - saving
+    new_total = new_restoration + repair_amount
     old_total = quotation.total_inc_vat_gbp
     if new_total == old_total and Decimal(str(old_discount.get("percent", 0))) == percent:
         return {"quotation_id": str(quotation.id), "original_gbp": str(original),
@@ -361,7 +365,7 @@ async def manually_override_quotation_volume_discount(
     breakdown["volume_discount"] = {
         **old_discount, "original_gbp": float(original),
         "percent": float(percent), "saving_gbp": float(saving),
-        "final_gbp": float(new_total),
+        "final_gbp": float(new_restoration),
         "below_target_margin": margin < target_margin,
         "manual_override": True, "marketing_percent": float(marketing_percent),
     }
@@ -379,6 +383,92 @@ async def manually_override_quotation_volume_discount(
     return {"quotation_id": str(quotation.id), "original_gbp": str(original),
             "discount_percent": str(percent), "saving_gbp": str(saving),
             "final_gbp": str(new_total), "requires_approval": True, "unchanged": False}
+
+
+class RepairPriceRevisionIn(BaseModel):
+    repair_price_gbp: Decimal
+    reason: str
+    fixed_price: bool = False
+
+
+@router.patch("/{quotation_id}/repair-price")
+async def revise_repair_price(
+    quotation_id: UUID,
+    body: RepairPriceRevisionIn,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    user: Annotated[User, Depends(get_current_admin_writer)],
+) -> dict:
+    """Owner-only repair revision. Never sends a customer message or creates a job."""
+    amount = ManualVolumeDiscountIn._money(body.repair_price_gbp)
+    if (not body.repair_price_gbp.is_finite() or body.repair_price_gbp < 0
+            or body.repair_price_gbp > Decimal("100000")
+            or body.repair_price_gbp != amount):
+        raise HTTPException(422, "Enter a valid repair amount in pounds and pence")
+    if not 5 <= len(body.reason.strip()) <= 500:
+        raise HTTPException(422, "Please add a reason between 5 and 500 characters")
+    quotation = await db.get(Quotation, quotation_id, with_for_update=True)
+    if quotation is None:
+        raise HTTPException(404, "Quotation not found")
+    if (quotation.is_test or quotation.status not in
+            (QuotationStatus.PROVISIONAL, QuotationStatus.PENDING_APPROVAL)):
+        raise HTTPException(409, "Only unaccepted, genuine quotations may be amended")
+    if await db.scalar(select(Job.id).where(Job.quotation_id == quotation.id)):
+        raise HTTPException(409, "A job already exists for this quotation")
+    calc = await db.scalar(
+        select(QuotationCalculation)
+        .where(QuotationCalculation.quotation_id == quotation.id)
+        .order_by(QuotationCalculation.version.desc())
+        .limit(1).with_for_update()
+    )
+    if calc is None:
+        raise HTTPException(409, "No saved pricing calculation")
+    breakdown = json.loads(calc.breakdown_json)
+    repair = breakdown.get("repair_allowance") or {}
+    if not repair:
+        raise HTTPException(409, "Quotation has no provisional tarmac repair line")
+    restoration = Decimal(str((breakdown.get("volume_discount") or {}).get(
+        "final_gbp", quotation.total_inc_vat_gbp
+    )))
+    old_total = quotation.total_inc_vat_gbp
+    new_total = ManualVolumeDiscountIn._money(restoration + amount)
+    if quotation.vat_charged:
+        rate = quotation.vat_rate_percent / Decimal("100")
+        quotation.vat_gbp = ManualVolumeDiscountIn._money(
+            new_total * rate / (Decimal("1") + rate)
+        )
+        quotation.subtotal_ex_vat_gbp = new_total - quotation.vat_gbp
+    else:
+        quotation.vat_gbp = Decimal("0")
+        quotation.subtotal_ex_vat_gbp = new_total
+    quotation.total_inc_vat_gbp = new_total
+    quotation.requires_approval = True
+    quotation.status = QuotationStatus.PENDING_APPROVAL
+    repair.update({
+        "revised_gbp": float(amount),
+        "fixed_price_prepared": bool(body.fixed_price),
+        "owner_revision_note": body.reason.strip(),
+        "profit_estimates_exclude_repairs": True,
+    })
+    breakdown["repair_allowance"] = repair
+    breakdown["customer_total_gbp"] = float(new_total)
+    breakdown["costs"]["cost_inputs_provisional"] = True
+    db.add(QuotationCalculation(
+        quotation_id=quotation.id, version=calc.version + 1,
+        breakdown_json=json.dumps(breakdown),
+    ))
+    await ensure_quotation_approval(db, quotation)
+    await record_audit(
+        db, actor_type="user", actor_id=str(user.id),
+        action="quotation.repair_price_revised",
+        entity_type="quotation", entity_id=str(quotation.id),
+        detail={"previous_total_gbp": str(old_total), "new_total_gbp": str(new_total),
+                "repair_price_gbp": str(amount), "fixed_price_prepared": body.fixed_price,
+                "reason": body.reason.strip(), "version": calc.version + 1},
+    )
+    await db.commit()
+    return {"quotation_id": str(quotation.id), "repair_price_gbp": str(amount),
+            "total_gbp": str(new_total), "fixed_price_prepared": body.fixed_price,
+            "requires_approval": True, "customer_contacted": False}
 
 
 class AcceptQuotationIn(BaseModel):
