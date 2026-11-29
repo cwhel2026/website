@@ -18,7 +18,7 @@ async function openTarmacQuote(page: Page, condition: "good" | "minor") {
   }
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByRole("button", { name: "Continue" }).click();
-  await expect(page.getByText("Your estimated quotation")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText("Your estimated quotation", { exact: true })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText("Original restoration price")).toBeVisible();
   await expect(page.getByText("Discounted restoration price")).toBeVisible();
   await expect(page.getByText("Total estimated quotation")).toBeVisible();
