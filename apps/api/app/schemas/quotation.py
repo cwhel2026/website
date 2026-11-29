@@ -47,6 +47,7 @@ class ProvisionalQuotationOut(BaseModel):
     total_area_sqm: Decimal | None = None
     total_gbp: Decimal | None = None
     vat_applied: bool = False
+    requires_review: bool = False
     included: list[PackageItem] = []
     visits: list[PackageItem] = []
     repairs_note: str

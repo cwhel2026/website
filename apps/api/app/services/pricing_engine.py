@@ -325,7 +325,7 @@ async def calculate_quotation(
     )
     meets_margin = margin_ratio >= min_margin_pct
 
-    requires_approval = not meets_margin or total_inc_vat >= Decimal("5000") or (approved and data.surface_condition in (SurfaceCondition.POOR, SurfaceCondition.HEAVILY_DEGRADED))
+    requires_approval = not meets_margin or total_inc_vat >= Decimal("5000")
 
     breakdown = {
         "profile_id": str(profile.id),

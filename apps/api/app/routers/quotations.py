@@ -93,6 +93,7 @@ async def calculate_provisional_quotation(
     )
     if pricing is None:
         return out
+    out.requires_review = pricing.requires_approval
     out.total_area_sqm = pricing.total_area_sqm
     out.total_gbp = pricing.total_inc_vat_gbp
     out.vat_applied = pricing.vat_charged
