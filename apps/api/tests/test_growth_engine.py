@@ -137,13 +137,23 @@ async def test_growth_snapshot_uses_verified_diary_and_saved_policy(monkeypatch)
 
     monkeypatch.setattr("app.services.marketing.growth_engine.territory_demand_insights", capacity)
     monkeypatch.setattr("app.services.marketing.growth_engine.get_or_create_budget_policy", policy)
+    async def organic(_db):
+        return {"posts_analysed": 0, "angle_counts": {}, "top_boost_candidates": []}
+
+    async def competitors(_db, limit):
+        return []
+
     monkeypatch.setattr("app.services.marketing.growth_engine.marketing_profitability_full", profitability)
+    monkeypatch.setattr("app.services.marketing.growth_engine.build_weekly_creative_brief", organic)
+    monkeypatch.setattr("app.services.marketing.growth_engine.list_competitor_findings", competitors)
     snapshot = await build_growth_snapshot(Db())
     assert snapshot["focus_area"] == "Preston"
     assert snapshot["mode"] == "owner_approval_only"
     assert snapshot["budget_scenario"]["suggested_weekly_gbp"] == "150.00"
     assert len(snapshot["creatives"]) == 5
     assert snapshot["funnel"]["marketing_roi"] is None
+    assert snapshot["organic_learning"]["posts_analysed"] == 0
+    assert snapshot["competitor_research"]["findings"] == []
     assert all(c["status"] == "hypothesis_only" for c in snapshot["creatives"])
 
 
