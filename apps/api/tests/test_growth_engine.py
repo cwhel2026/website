@@ -102,7 +102,7 @@ def test_meta_sanitises_metrics_and_does_not_invent_conversions():
         "spend": "12.50", "clicks": "5", "impressions": "1000",
         "date_start": "2026-11-22", "date_stop": "2026-11-28",
     })
-    assert row["spend_gbp"] == "12.50"
+    assert row["spend_account_currency"] == "12.50"
     assert row["click_through_rate_percent"] == "0.50"
     assert row["cost_per_click_gbp"] == "2.50"
     assert "leads" not in row
@@ -174,6 +174,8 @@ async def test_meta_insight_reads_only_ad_account_and_stops_safely(monkeypatch):
         assert "/v25.0/act_123456/insights" in str(request.url)
         assert request.method == "GET"
         assert request.headers["authorization"] == "Bearer test-token"
+        if str(request.url).endswith("/act_123456?fields=currency"):
+            return httpx.Response(200, json={"currency": "GBP"})
         return httpx.Response(200, json={"data": [
             {"campaign_id": "42", "campaign_name": "Local tarmac", "spend": "12.50",
              "impressions": "1000", "clicks": "5"}
@@ -188,4 +190,27 @@ async def test_meta_insight_reads_only_ad_account_and_stops_safely(monkeypatch):
     assert result["source"] == "live_meta_marketing_api"
     assert result["campaigns"][0]["campaign_name"] == "Local tarmac"
     assert result["total_spend_gbp"] == "12.50"
-    assert len(requests) == 1
+    assert result["account_currency"] == "GBP"
+    assert len(requests) == 2
+
+@pytest.mark.asyncio
+async def test_meta_non_gbp_account_never_reports_spend_as_pounds(monkeypatch):
+    import httpx
+    import app.services.marketing.meta_campaign_insights as target
+
+    monkeypatch.setattr(target, "get_settings",
+                        lambda: SimpleNamespace(meta_access_token="test-token", meta_ad_account_id="123456"))
+    def handle(request):
+        if "/insights" not in str(request.url):
+            return httpx.Response(200, json={"currency": "USD"})
+        return httpx.Response(200, json={"data": [
+            {"campaign_id": "99", "spend": "100.00", "impressions": "100", "clicks": "4"}
+        ]})
+    original = httpx.AsyncClient
+    monkeypatch.setattr(target.httpx, "AsyncClient",
+                        lambda **kwargs: original(transport=httpx.MockTransport(handle), **kwargs))
+    result = await target.fetch_meta_campaign_insights(days=7)
+    assert result["ok"] is True
+    assert result["account_currency"] == "USD"
+    assert result["total_spend_account_currency"] == "100.00"
+    assert result["total_spend_gbp"] is None
