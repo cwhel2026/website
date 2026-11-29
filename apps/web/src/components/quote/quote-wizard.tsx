@@ -1064,8 +1064,8 @@ function QuoteResultCard({
       </ul>
       {result.requires_review && (
         <div className="mx-auto mt-6 max-w-md rounded-md border border-amber-500 bg-amber-50 p-4 text-left text-sm text-amber-950">
-          <p className="font-semibold">Site assessment required</p>
-          <p className="mt-1">The selected condition may need repairs or extra preparation. This is an estimate for the standard selected restoration only; we will review the surface and agree any additional work separately before booking.</p>
+          <p className="font-semibold">Quotation review</p>
+          <p className="mt-1">Your estimate is for the selected restoration. Any additional repairs will be agreed separately. No site assessment is required to request a booking.</p>
         </div>
       )}
       <p className="mx-auto mt-6 max-w-md text-sm leading-relaxed text-brand-ink/75">{result.repairs_note}</p>
