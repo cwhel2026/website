@@ -749,7 +749,7 @@ function QuoteResultCard({
           We’ll discuss any necessary repairs and may request a few photographs of your driveway to assess the damage and
           confirm your final price before arranging your booking. All repair costs are provisional until assessed.
         </p>
-      )
+      )}
       <div className="mx-auto mt-6 h-1 w-16 rounded-full bg-brand-gold" />
       <ul className="mx-auto mt-6 max-w-md space-y-3 text-left text-sm">
         {result.included.map((item) => (
@@ -889,7 +889,9 @@ function StepContact({
           ))}
         </ol>
         <p className="mt-6 text-sm text-brand-ink/75">
-          This is a booking request. Your visit is not booked until we agree it with you.
+          {state.intention === "repair_review_requested"
+            ? "This is an estimated quotation request, not a confirmed booking. We'll agree your final price before arranging any visit."
+            : "This is a booking request. Your visit is not booked until we agree it with you."}
         </p>
       </div>
     );
