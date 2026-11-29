@@ -112,6 +112,10 @@ async def calculate_provisional_quotation(
     out.requires_review = pricing.requires_approval
     out.travel_estimated = bool(pricing.breakdown.get("travel_estimated"))
     out.total_area_sqm = pricing.total_area_sqm
+    out.restoration_discounted_gbp = Decimal(str(discount.get("final_gbp", pricing.total_inc_vat_gbp)))
+    repair = pricing.breakdown.get("repair_allowance", {})
+    out.repair_allowance_gbp = Decimal(str(repair.get("provisional_gbp", 0)))
+    out.repair_condition_label = repair.get("condition_label") if body.surface_type.value == "tarmac" else None
     out.total_gbp = pricing.total_inc_vat_gbp
     out.vat_applied = pricing.vat_charged
     return out
@@ -178,6 +182,9 @@ async def submit_quotation(
         original_total_gbp=Decimal(str((saved.breakdown or {}).get("volume_discount", {}).get("original_gbp", saved.total_inc_vat_gbp))),
         discount_percent=Decimal(str((saved.breakdown or {}).get("volume_discount", {}).get("percent", 0))),
         discount_saving_gbp=Decimal(str((saved.breakdown or {}).get("volume_discount", {}).get("saving_gbp", 0))),
+        restoration_discounted_gbp=Decimal(str((saved.breakdown or {}).get("volume_discount", {}).get("final_gbp", saved.total_inc_vat_gbp))),
+        repair_allowance_gbp=Decimal(str((saved.breakdown or {}).get("repair_allowance", {}).get("provisional_gbp", 0))),
+        repair_condition_label=(saved.breakdown or {}).get("repair_allowance", {}).get("condition_label") if body.surface_type.value == "tarmac" else None,
         vat_applied=saved.vat_charged,
         travel_estimated=bool(saved.breakdown and saved.breakdown.get("travel_estimated")),
         customer_note=CUSTOMER_NOTE,
