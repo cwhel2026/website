@@ -27,6 +27,7 @@ from app.schemas.quotation import (
     QuotationSubmitRequest,
 )
 from app.services.quotation_persist import load_active_service, persist_submitted_quotation
+from app.services.quotation_travel import routing_configuration_status
 from app.services.quote_conversion import (
     CUSTOMER_HEADING,
     confirmation_steps,
@@ -45,6 +46,14 @@ from app.services.quotation_workflow import (
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/quotations", tags=["quotations"])
+
+
+@router.get("/routing-status")
+async def quotation_routing_status(
+    _: Annotated[User, Depends(get_current_admin)],
+) -> dict:
+    """Owner-only configuration diagnostic, never customer-visible."""
+    return routing_configuration_status()
 
 
 @router.post("/provisional", response_model=ProvisionalQuotationOut)
