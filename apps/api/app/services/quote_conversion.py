@@ -225,8 +225,10 @@ def _owner_links(photo_token: str | None) -> str:
         f"Review availability: {base}/dashboard/calendar",
         f"Customer record: {base}/dashboard/customers",
     ]
+    # Keep the private owner links here. Only share the secure photo upload link
+    # with a customer after personally requesting photos for assessment.
     if photo_token:
-        lines.append(f"Photographs: {base}/quote/photos/{photo_token}")
+        lines.append(f"Request photos later: {base}/quote/photos/{photo_token}")
     return "\n".join(lines)
 
 
@@ -273,12 +275,12 @@ async def build_owner_alert(
             repair = breakdown.get("repair_allowance") or {}
             if repair.get("provisional_gbp", 0):
                 repair_details = (
-                    f"Condition: {repair.get('condition_label', 'Damage declared')}\\n"
-                    f"Original restoration: £{discount.get('original_gbp', 'unknown')}\\n"
-                    f"Area discount: {discount.get('percent', 0)}% (save £{discount.get('saving_gbp', 0)})\\n"
-                    f"Discounted restoration: £{discount.get('final_gbp', 'unknown')}\\n"
-                    f"Provisional repairs: £{repair.get('provisional_gbp', 0)}\\n"
-                    "Owner action: discuss damage and confirm final price before any booking.\\n"
+                    f"Condition: {repair.get('condition_label', 'Damage declared')}\n"
+                    f"Original restoration: £{discount.get('original_gbp', 'unknown')}\n"
+                    f"Area discount: {discount.get('percent', 0)}% (save £{discount.get('saving_gbp', 0)})\n"
+                    f"Discounted restoration: £{discount.get('final_gbp', 'unknown')}\n"
+                    f"Provisional repairs: £{repair.get('provisional_gbp', 0)}\n"
+                    "Owner action: discuss damage and confirm final price before any booking.\n"
                 )
     sections = []
     if quotation:
@@ -311,7 +313,7 @@ async def build_owner_alert(
         f"{repair_details}"
         f"Photographs: {photo_line}\n"
         f"{callback_line}"
-        "This is a booking request. No appointment is reserved.\n"
+        "This is an enquiry, not a confirmed booking or fixed repair price.\n"
         "Review availability in the diary before offering a visit.\n\n"
         f"{_owner_links(photo_token)}"
     )
