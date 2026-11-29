@@ -54,6 +54,9 @@ export default function QuotationsPage() {
   const [error, setError] = useState<string | null>(null);
   const [prices, setPrices] = useState<Record<string, string>>({});
   const [notes, setNotes] = useState<Record<string, string>>({});
+  const [discountInputs, setDiscountInputs] = useState<Record<string, string>>({});
+  const [discountReasons, setDiscountReasons] = useState<Record<string, string>>({});
+  const [discountSaving, setDiscountSaving] = useState<string | null>(null);
 
   function load() {
     const token = getToken();
@@ -90,6 +93,30 @@ export default function QuotationsPage() {
     );
     setError(null);
     load();
+  }
+
+  async function saveVolumeOverride(q: Quotation) {
+    if (!["provisional", "pending_approval"].includes(q.status)) {
+      setError("Only unaccepted quotations can be amended."); return;
+    }
+    const percent = Number(discountInputs[q.id] ?? q.breakdown?.volume_discount?.percent ?? 0);
+    const reason = (discountReasons[q.id] ?? "").trim();
+    if (!Number.isFinite(percent) || percent < 0 || percent > 25 || reason.length < 5) {
+      setError("Enter a 0–25% discount and a reason of at least five characters."); return;
+    }
+    if (!window.confirm("Change this saved quotation and require approval? Previously accepted quotes cannot be changed.")) return;
+    setDiscountSaving(q.id);
+    try {
+      const token = getToken();
+      if (!token) throw new Error("Sign in first.");
+      await apiPatch("/api/v1/quotations/" + encodeURIComponent(q.id) + "/volume-discount",
+        { discount_percent: percent, reason }, token);
+      setDiscountReasons(curr => ({ ...curr, [q.id]: "" }));
+      setError(null);
+      load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not amend quote.");
+    } finally { setDiscountSaving(null); }
   }
 
   async function acceptAndCreate(q: Quotation) {
@@ -214,6 +241,31 @@ export default function QuotationsPage() {
                           )}
                         </div>
                       ) : null}
+                      {["provisional", "pending_approval"].includes(q.status) && (
+                        <div className="mt-3 border-t border-slate-200 pt-3">
+                          <p className="font-semibold text-emerald-900">Owner-only manual discount override</p>
+                          <p className="mt-1 text-slate-600">Amends the original quote once, preserves the pricing history and requires approval. Does not email the customer.</p>
+                          <div className="mt-2 flex flex-wrap items-end gap-2">
+                            <label className="block">Discount %
+                              <input type="number" step="0.01" min="0" max="25"
+                                value={discountInputs[q.id] ?? String(q.breakdown?.volume_discount?.percent ?? 0)}
+                                onChange={e => setDiscountInputs(curr => ({ ...curr, [q.id]: e.target.value }))}
+                                className="mt-1 block w-24 rounded border border-slate-300 px-2 py-2"/>
+                            </label>
+                            <label className="block">Reason
+                              <input value={discountReasons[q.id] ?? ""}
+                                onChange={e => setDiscountReasons(curr => ({ ...curr, [q.id]: e.target.value }))}
+                                placeholder="Reason for exception"
+                                className="mt-1 block w-48 rounded border border-slate-300 px-2 py-2"/>
+                            </label>
+                            <button type="button" disabled={discountSaving !== null}
+                              onClick={() => void saveVolumeOverride(q)}
+                              className="rounded bg-emerald-900 px-3 py-2 font-semibold text-white disabled:opacity-50">
+                              {discountSaving === q.id ? "Saving…" : "Save override"}
+                            </button>
+                          </div>
+                        </div>
+                      )}
                       <ul className="mt-3 space-y-0.5 border-t border-slate-200 pt-2">
                         {(q.breakdown.lines ?? []).map((line) => (
                           <li key={line.label} className="flex justify-between gap-4">
