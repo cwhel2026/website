@@ -726,20 +726,30 @@ function QuoteResultCard({
 }) {
   return (
     <div className="text-center text-brand-ink">
-      <p className="text-sm tracking-wide text-brand-ink/70">Your estimated price</p>
-      {Number(result.discount_percent ?? 0) > 0 && (
-        <div className="mt-4" aria-label="Volume discount">
-          <p className="text-lg text-brand-ink/60 line-through">£{Number(result.original_total_gbp).toFixed(2)}</p>
-          <p className="mt-2 text-sm font-semibold text-restore-dark">{Number(result.discount_percent)}% larger-area discount · Save £{Number(result.discount_saving_gbp).toFixed(2)}</p>
-          <p className="mt-2 text-sm text-brand-ink/75">Your larger surface area qualifies for our volume discount.</p>
-        </div>
-      )}
+      <p className="text-sm tracking-wide text-brand-ink/70">Your estimated quotation</p>
+
       <p className="mt-2 font-display text-4xl font-semibold">
         £{Number(result.total_gbp).toFixed(2)}
         {result.vat_applied ? (
           <span className="text-base font-normal text-brand-ink/60"> including VAT</span>
         ) : null}
       </p>
+      <dl className="mx-auto mt-5 max-w-md space-y-2 rounded-md border border-brand-line bg-white p-4 text-left text-sm">
+        <div className="flex justify-between gap-2"><dt>Original restoration price</dt><dd className="font-semibold">£{Number(result.original_total_gbp ?? result.total_gbp).toFixed(2)}</dd></div>
+        <div className="flex justify-between gap-2"><dt>Surface area discount ({Number(result.discount_percent ?? 0)}%)</dt><dd className="font-semibold text-restore-dark">−£{Number(result.discount_saving_gbp ?? 0).toFixed(2)}</dd></div>
+        <div className="flex justify-between gap-2"><dt>Discounted restoration price</dt><dd className="font-semibold">£{Number(result.restoration_discounted_gbp ?? result.total_gbp).toFixed(2)}</dd></div>
+        {result.repair_condition_label && (
+          <div className="flex justify-between gap-2"><dt>Provisional repair allowance{result.repair_allowance_gbp && Number(result.repair_allowance_gbp) > 0 ? " (subject to assessment)" : ""}</dt><dd className="font-semibold">£{Number(result.repair_allowance_gbp ?? 0).toFixed(2)}</dd></div>
+        )}
+        <div className="flex justify-between gap-2 border-t border-brand-line pt-2 font-semibold"><dt>Total estimated quotation</dt><dd>£{Number(result.total_gbp).toFixed(2)}</dd></div>
+      </dl>
+      {Number(result.repair_allowance_gbp ?? 0) > 0 && (
+        <p className="mx-auto mt-4 max-w-md rounded-md bg-brand-paper p-4 text-left text-sm leading-relaxed">
+          <strong>Happy with your estimated quotation?</strong> Simply send us your details and a member of our team will be in touch.
+          We’ll discuss any necessary repairs and may request a few photographs of your driveway to assess the damage and
+          confirm your final price before arranging your booking. All repair costs are provisional until assessed.
+        </p>
+      )
       <div className="mx-auto mt-6 h-1 w-16 rounded-full bg-brand-gold" />
       <ul className="mx-auto mt-6 max-w-md space-y-3 text-left text-sm">
         {result.included.map((item) => (
@@ -760,12 +770,19 @@ function QuoteResultCard({
       {result.requires_review && (
         <div className="mx-auto mt-6 max-w-md rounded-md border border-amber-500 bg-amber-50 p-4 text-left text-sm text-amber-950">
           <p className="font-semibold">Quotation review</p>
-          <p className="mt-1">Your estimate is for the selected restoration. Any additional repairs will be agreed separately. No site assessment is required to request a booking.</p>
+          <p className="mt-1">Any proposed repair allowance must be reviewed before we confirm a fixed quotation or booking.</p>
         </div>
       )}
       <p className="mx-auto mt-6 max-w-md text-sm leading-relaxed text-brand-ink/75">{result.repairs_note}</p>
       <p className="mx-auto mt-3 max-w-md text-sm leading-relaxed text-brand-ink/75">{result.customer_note}</p>
       <div className="mx-auto mt-8 flex max-w-md flex-col gap-3 text-left">
+        {Number(result.repair_allowance_gbp ?? 0) > 0 ? (
+          <>
+            <button type="button" onClick={() => onChoose("repair_review_requested")} className="w-full rounded-md bg-brand-gold px-6 py-4 text-base font-semibold text-brand-ink hover:brightness-95">Request my quotation</button>
+            <button type="button" onClick={() => onChoose("callback_requested")} className="w-full rounded-md border border-brand-ink bg-white px-6 py-4 text-base font-semibold text-brand-ink">Request a callback</button>
+          </>
+        ) : (
+          <>
         <button
           type="button"
           onClick={() => onChoose("ready_to_book")}
@@ -794,6 +811,8 @@ function QuoteResultCard({
         >
           Email me my estimate
         </button>
+          </>
+        )}
       </div>
     </div>
   );
@@ -895,6 +914,9 @@ function StepContact({
       <p className="mt-3 rounded-md bg-stone-wash px-3 py-2 text-sm text-brand-ink/80">
         {[state.address_line1, state.town, state.postcode].filter(Boolean).join(", ") || state.postcode}
       </p>
+      {state.intention === "repair_review_requested" && (
+        <p className="mt-4 rounded-md border border-brand-gold bg-brand-paper p-4 text-sm">Our team will review your enquiry, discuss any repairs and may ask for photographs to confirm your final price. No booking or fixed price is confirmed yet.</p>
+      )}
       <div className="mt-6 grid gap-4">
         <label className="text-sm font-medium">
           Your name
