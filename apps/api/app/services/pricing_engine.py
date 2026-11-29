@@ -323,15 +323,19 @@ async def calculate_quotation(
         total_area, original_total, service_slug=data.service.slug,
         costs=internal_cost_base,
     )
-    total_payable = discount["final_gbp"]
-    total_inc_vat = total_payable
-    if vat_charged:
-        # Preserve original taxable base proportional to the discounted total.
-        fraction = total_payable / original_total
-        subtotal_ex_vat = money(original_net * fraction)
-        vat_gbp = money(total_payable - subtotal_ex_vat)
-    else:
-        subtotal_ex_vat = total_payable
+    if discount["saving_gbp"] > 0:
+        total_payable = discount["final_gbp"]
+        total_inc_vat = total_payable
+        if vat_charged:
+            # Preserve the VAT split on the new total without recasting the
+            # pre-discount rounding uplift as VAT.
+            fraction = total_payable / original_total
+            subtotal_ex_vat = money(original_net * fraction)
+            vat_gbp = money(original_vat * fraction)
+            # Original prices include a rounding uplift beyond the exact VAT
+            # invoice components. Keep that difference in the customer total.
+        else:
+            subtotal_ex_vat = total_payable
     total_cost = money(internal_cost_base + discount["marketing_gbp"])
     revenue_ex_vat = money(total_payable - vat_gbp)
     contribution = money(revenue_ex_vat - total_cost)
@@ -344,7 +348,7 @@ async def calculate_quotation(
     )
     meets_margin = margin_ratio >= min_margin_pct
 
-    requires_approval = not meets_margin or discount["below_target_margin"] or total_inc_vat >= Decimal("5000")
+    requires_approval = not meets_margin or (discount["tier_percent"] > 0 and discount["below_target_margin"]) or total_inc_vat >= Decimal("5000")
 
     breakdown = {
         "profile_id": str(profile.id),
