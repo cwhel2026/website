@@ -102,6 +102,10 @@ async def calculate_provisional_quotation(
     )
     if pricing is None:
         return out
+    discount = pricing.breakdown.get("volume_discount", {})
+    out.original_total_gbp = Decimal(str(discount.get("original_gbp", pricing.total_inc_vat_gbp)))
+    out.discount_percent = Decimal(str(discount.get("percent", 0)))
+    out.discount_saving_gbp = Decimal(str(discount.get("saving_gbp", 0)))
     out.requires_review = pricing.requires_approval
     out.travel_estimated = bool(pricing.breakdown.get("travel_estimated"))
     out.total_area_sqm = pricing.total_area_sqm
@@ -168,6 +172,9 @@ async def submit_quotation(
         surface_condition=saved.surface_condition,
         total_area_sqm=saved.total_area_sqm,
         total_gbp=saved.total_inc_vat_gbp,
+        original_total_gbp=Decimal(str((saved.breakdown or {}).get("volume_discount", {}).get("original_gbp", saved.total_inc_vat_gbp))),
+        discount_percent=Decimal(str((saved.breakdown or {}).get("volume_discount", {}).get("percent", 0))),
+        discount_saving_gbp=Decimal(str((saved.breakdown or {}).get("volume_discount", {}).get("saving_gbp", 0))),
         vat_applied=saved.vat_charged,
         travel_estimated=bool(saved.breakdown and saved.breakdown.get("travel_estimated")),
         customer_note=CUSTOMER_NOTE,
