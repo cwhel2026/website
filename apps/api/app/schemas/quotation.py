@@ -48,6 +48,9 @@ class ProvisionalQuotationOut(BaseModel):
     total_gbp: Decimal | None = None
     vat_applied: bool = False
     travel_estimated: bool = False
+    original_total_gbp: Decimal | None = None
+    discount_percent: Decimal = Decimal("0")
+    discount_saving_gbp: Decimal = Decimal("0")
     requires_review: bool = False
     included: list[PackageItem] = []
     visits: list[PackageItem] = []
@@ -123,6 +126,9 @@ class PublicQuotationOut(ORMModel):
     total_gbp: Decimal
     vat_applied: bool
     travel_estimated: bool = False
+    original_total_gbp: Decimal | None = None
+    discount_percent: Decimal = Decimal("0")
+    discount_saving_gbp: Decimal = Decimal("0")
     customer_note: str
     repairs_note: str
     included: list[PackageItem] = []

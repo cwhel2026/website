@@ -1,10 +1,24 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { apiGet, apiPatch, apiPost } from "@/lib/api";
 import { getToken } from "@/lib/auth-client";
 
 type Line = { label: string; amount_gbp?: number };
+type QuoteBreakdown = {
+  lines?: Line[];
+  volume_discount?: { original_gbp: number; percent: number; saving_gbp: number; final_gbp: number; below_target_margin: boolean };
+  costs?: {
+    materials_gbp?: number; labour_gbp?: number; travel_gbp?: number;
+    marketing_gbp?: number; equipment_gbp?: number; consumables_gbp?: number;
+    total_cost_gbp?: number; estimated_profit_gbp?: number;
+    estimated_profit_margin_percent?: number; cost_inputs_provisional?: boolean;
+    working_days?: number;
+  };
+  estimated_working_days?: number;
+  estimated_profit_per_working_day_gbp?: number;
+};
 
 type PhotoReview = {
   id: string;
@@ -31,7 +45,7 @@ type Quotation = {
   meets_minimum_margin: boolean;
   requires_approval: boolean;
   created_at: string;
-  breakdown?: { lines?: Line[] } | null;
+  breakdown?: QuoteBreakdown | null;
 };
 
 export default function QuotationsPage() {
@@ -40,6 +54,9 @@ export default function QuotationsPage() {
   const [error, setError] = useState<string | null>(null);
   const [prices, setPrices] = useState<Record<string, string>>({});
   const [notes, setNotes] = useState<Record<string, string>>({});
+  const [discountInputs, setDiscountInputs] = useState<Record<string, string>>({});
+  const [discountReasons, setDiscountReasons] = useState<Record<string, string>>({});
+  const [discountSaving, setDiscountSaving] = useState<string | null>(null);
 
   function load() {
     const token = getToken();
@@ -78,6 +95,30 @@ export default function QuotationsPage() {
     load();
   }
 
+  async function saveVolumeOverride(q: Quotation) {
+    if (!["provisional", "pending_approval"].includes(q.status)) {
+      setError("Only unaccepted quotations can be amended."); return;
+    }
+    const percent = Number(discountInputs[q.id] ?? q.breakdown?.volume_discount?.percent ?? 0);
+    const reason = (discountReasons[q.id] ?? "").trim();
+    if (!Number.isFinite(percent) || percent < 0 || percent > 25 || reason.length < 5) {
+      setError("Enter a 0–25% discount and a reason of at least five characters."); return;
+    }
+    if (!window.confirm("Change this saved quotation and require approval? Previously accepted quotes cannot be changed.")) return;
+    setDiscountSaving(q.id);
+    try {
+      const token = getToken();
+      if (!token) throw new Error("Sign in first.");
+      await apiPatch("/api/v1/quotations/" + encodeURIComponent(q.id) + "/volume-discount",
+        { discount_percent: percent, reason }, token);
+      setDiscountReasons(curr => ({ ...curr, [q.id]: "" }));
+      setError(null);
+      load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not amend quote.");
+    } finally { setDiscountSaving(null); }
+  }
+
   async function acceptAndCreate(q: Quotation) {
     if (!window.confirm(`Confirm customer agreed £${Number(q.total_inc_vat_gbp).toFixed(2)} and create job?`)) return;
     try {
@@ -89,7 +130,7 @@ export default function QuotationsPage() {
 
   return (
     <div>
-      <h1 className="text-2xl font-semibold text-emerald-950 portal-department-title">Quotations</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3"><h1 className="text-2xl font-semibold text-emerald-950 portal-department-title">Quotations</h1><Link href="/dashboard/volume-discounts" className="rounded-lg border border-emerald-700 px-3 py-2 text-sm font-semibold text-emerald-950">Volume discount settings</Link></div>
       <p className="mt-2 text-sm text-slate-600">
         Customer totals, with the internal costing breakdown kept here for audit.
       </p>
@@ -164,11 +205,69 @@ export default function QuotationsPage() {
                 <td>
                   £{Number(q.total_inc_vat_gbp).toFixed(2)}
                   {q.vat_charged ? " inc. VAT" : ""}
-                  {q.breakdown?.lines && q.breakdown.lines.length > 0 ? (
+                  {q.breakdown?.volume_discount?.percent ? (
+                    <p className="mt-1 text-xs font-semibold text-emerald-700">
+                      {q.breakdown.volume_discount.percent}% discount · Saved £{Number(q.breakdown.volume_discount.saving_gbp).toFixed(2)}
+                    </p>
+                  ) : null}
+                  {q.breakdown ? (
                     <details className="mt-1 text-xs text-slate-600">
-                      <summary>Internal breakdown</summary>
-                      <ul className="mt-1 space-y-0.5">
-                        {q.breakdown.lines.map((line) => (
+                      <summary>Internal breakdown & profitability</summary>
+                      {q.breakdown.volume_discount && Number(q.breakdown.volume_discount.percent) > 0 ? (
+                        <div className="mt-2">
+                          <p>Original quote: £{Number(q.breakdown.volume_discount.original_gbp).toFixed(2)}</p>
+                          <p>Volume saving: £{Number(q.breakdown.volume_discount.saving_gbp).toFixed(2)}</p>
+                          <p>Final quote: £{Number(q.breakdown.volume_discount.final_gbp).toFixed(2)}</p>
+                        </div>
+                      ) : null}
+                      {q.breakdown.costs ? (
+                        <div className="mt-2 grid gap-1 border-t border-slate-200 pt-2">
+                          <p>Materials: £{Number(q.breakdown.costs.materials_gbp ?? 0).toFixed(2)}</p>
+                          <p>Labour: £{Number(q.breakdown.costs.labour_gbp ?? 0).toFixed(2)}</p>
+                          <p>Travel (internal only): £{Number(q.breakdown.costs.travel_gbp ?? 0).toFixed(2)}</p>
+                          <p>Equipment: £{Number(q.breakdown.costs.equipment_gbp ?? 0).toFixed(2)}</p>
+                          <p>Consumables: £{Number(q.breakdown.costs.consumables_gbp ?? 0).toFixed(2)}</p>
+                          <p>Marketing allocation: £{Number(q.breakdown.costs.marketing_gbp ?? 0).toFixed(2)}</p>
+                          <p className="font-semibold">Total estimated costs: £{Number(q.breakdown.costs.total_cost_gbp ?? 0).toFixed(2)}</p>
+                          <p className="font-semibold">Estimated profit: £{Number(q.breakdown.costs.estimated_profit_gbp ?? 0).toFixed(2)}</p>
+                          <p>Estimated margin: {Number(q.breakdown.costs.estimated_profit_margin_percent ?? 0).toFixed(1)}%</p>
+                          <p>Estimated working days: {q.breakdown.estimated_working_days ?? q.breakdown.costs.working_days ?? "Not available"}</p>
+                          <p>Estimated profit per day: £{Number(q.breakdown.estimated_profit_per_working_day_gbp ?? 0).toFixed(2)}</p>
+                          {q.breakdown.costs.cost_inputs_provisional && (
+                            <p className="font-medium text-amber-700">Provisional costs: configure verified supplier and labour data before relying on this margin.</p>
+                          )}
+                          {q.breakdown.volume_discount?.below_target_margin && (
+                            <p className="font-medium text-amber-700">Below the configured target profit margin. Owner review required.</p>
+                          )}
+                        </div>
+                      ) : null}
+                      {["provisional", "pending_approval"].includes(q.status) && (
+                        <div className="mt-3 border-t border-slate-200 pt-3">
+                          <p className="font-semibold text-emerald-900">Owner-only manual discount override</p>
+                          <p className="mt-1 text-slate-600">Amends the original quote once, preserves the pricing history and requires approval. Does not email the customer.</p>
+                          <div className="mt-2 flex flex-wrap items-end gap-2">
+                            <label className="block">Discount %
+                              <input type="number" step="0.01" min="0" max="25"
+                                value={discountInputs[q.id] ?? String(q.breakdown?.volume_discount?.percent ?? 0)}
+                                onChange={e => setDiscountInputs(curr => ({ ...curr, [q.id]: e.target.value }))}
+                                className="mt-1 block w-24 rounded border border-slate-300 px-2 py-2"/>
+                            </label>
+                            <label className="block">Reason
+                              <input value={discountReasons[q.id] ?? ""}
+                                onChange={e => setDiscountReasons(curr => ({ ...curr, [q.id]: e.target.value }))}
+                                placeholder="Reason for exception"
+                                className="mt-1 block w-48 rounded border border-slate-300 px-2 py-2"/>
+                            </label>
+                            <button type="button" disabled={discountSaving !== null}
+                              onClick={() => void saveVolumeOverride(q)}
+                              className="rounded bg-emerald-900 px-3 py-2 font-semibold text-white disabled:opacity-50">
+                              {discountSaving === q.id ? "Saving…" : "Save override"}
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                      <ul className="mt-3 space-y-0.5 border-t border-slate-200 pt-2">
+                        {(q.breakdown.lines ?? []).map((line) => (
                           <li key={line.label} className="flex justify-between gap-4">
                             <span>{line.label}</span>
                             <span>{line.amount_gbp != null ? `£${Number(line.amount_gbp).toFixed(2)}` : ""}</span>
