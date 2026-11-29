@@ -13,13 +13,13 @@ from app.models.service import Service, SurfaceType
 from app.services.vat_settings import vat_position_on
 from app.schemas.quotation import QuotationSectionIn
 from app.services.pricing_engine import PricingInput, QuotationSectionInput, calculate_quotation
-from app.services.quotation_travel import travel_km_from_base, road_travel_from_base
+from app.services.quotation_travel import (travel_km_from_base, road_travel_from_base, approximate_road_travel_from_base)
 from app.services.pricing_engine import get_active_pricing_profile
 from app.services.territory_lookup import resolve_territory_for_postcode
 
 CUSTOMER_NOTE = (
     "This estimate is for the work described below. "
-    "We confirm the final price after checking the measurements on site."
+    "We confirm any changes with you before work starts; a site assessment is not required to request a booking."
 )
 REPAIRS_NOTE = (
     "Additional repairs are not included. Any repair work is agreed with you separately before we carry it out."
@@ -204,19 +204,19 @@ async def price_quotation_inputs(
     profile = await get_active_pricing_profile(db)
     approved = profile.name == "surfacecoat-approved-restoration" and service.category.value == "restoration"
     driving_hours = None
-    routing_unavailable = False
+    travel_estimated = False
     if approved and supported and territory is not None:
         requires_washing, customer_washed_already = True, False
         try:
             distance_km_from_base, driving_hours = await road_travel_from_base(db, postcode)
         except HTTPException as exc:
-            # A missing/unreachable road-distance provider must not invent a
-            # customer price from straight-line distance. Keep the visitor's
-            # validated measurements and offer a manual quote instead.
             if exc.status_code != 503:
                 raise
-            routing_unavailable = True
-            distance_km_from_base = Decimal("0")
+            # Never report straight-line travel as verified road mileage.
+            # Derive a clearly labelled provisional road approximation
+            # from the real postcode, preserving two return journeys.
+            distance_km_from_base, driving_hours = await approximate_road_travel_from_base(db, postcode)
+            travel_estimated = True
     else:
         distance_km_from_base = await travel_km_from_base(db, postcode)
     section_dicts = [
@@ -243,14 +243,12 @@ async def price_quotation_inputs(
         pricing_tier=pricing_tier,
     )
     if approved:
-        fingerprint_basis.update(profile_id=str(profile.id), driving_hours=str(driving_hours))
-    fingerprint = quotation_input_fingerprint(fingerprint_basis)
-    if routing_unavailable:
-        return (
-            None, fingerprint, True,
-            "We can assess this driveway, but automatic road-distance pricing is temporarily unavailable. Please contact us for a personal quote; no price or booking has been confirmed.",
-            territory,
+        fingerprint_basis.update(
+            profile_id=str(profile.id),
+            driving_hours=str(driving_hours),
+            travel_basis="estimated" if travel_estimated else "verified",
         )
+    fingerprint = quotation_input_fingerprint(fingerprint_basis)
     if territory is None:
         unsupported_reason = (
             unsupported_reason or "We do not currently offer online booking for this location."
@@ -275,6 +273,7 @@ async def price_quotation_inputs(
             charge_vat=charge_vat,
             vat_rate=vat_rate,
             driving_hours_one_way=driving_hours,
+            travel_estimated=travel_estimated,
         ),
     )
     return pricing, fingerprint, True, unsupported_reason, territory
