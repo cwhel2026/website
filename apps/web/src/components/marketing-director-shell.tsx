@@ -6,6 +6,7 @@ import { PortalPageTitle } from "@/components/portal-ui";
 
 const TABS = [
   { href: "/dashboard/marketing/overview", label: "Overview" },
+  { href: "/dashboard/marketing/growth-engine", label: "Growth Engine" },
   { href: "/dashboard/marketing/social-posts", label: "Social" },
   { href: "/dashboard/marketing/campaigns", label: "Campaigns" },
   { href: "/dashboard/marketing/leads", label: "Leads" },
