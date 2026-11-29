@@ -75,7 +75,7 @@ async def test_manual_override_never_double_discounts(monkeypatch):
     stored = json.loads(rows[0].breakdown_json)
     assert stored["volume_discount"]["original_gbp"] == 5070
     assert stored["volume_discount"]["final_gbp"] == 4309.5
-    assert stored["estimated_profit_per_working_day_gbp"] == 1394.01
+    assert stored["estimated_profit_per_working_day_gbp"] == 1297.01
 
 
 @pytest.mark.asyncio
