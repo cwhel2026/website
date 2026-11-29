@@ -41,9 +41,9 @@ async def test_approved_restoration(monkeypatch, slug, surface, label, rate, mat
     assert result.breakdown["visits"] == 2
     assert result.vat_gbp == 0
     assert result.estimated_materials_gbp == Decimal(materials) * area
-    assert expected_total % 5 == 0
     works = max(Decimal('350'), Decimal(rate) * area)
     expected_total = ((works + Decimal('86')) / 5).to_integral_value(rounding=ROUND_CEILING) * 5
+    assert expected_total % 5 == 0
     discounts = {50: Decimal(".03"), 60: Decimal(".03"), 84: Decimal(".03"), 100: Decimal(".05"), 200: Decimal(".10")}
     discount_rate = discounts.get(area, Decimal("0")) if slug in {"tarmac-driveway-restoration", "block-paving-cleaning-sealing"} else Decimal("0")
     expected_after_discount = (expected_total * (1 - discount_rate)).quantize(Decimal(".01"))
