@@ -19,6 +19,7 @@ from app.models.freeagent_cache import FinancialReportRecord, FreeAgentResourceC
 from app.models.company import CompanyOnboardingTask, CompanyProfile
 from app.models.finance_sync import FinanceSyncRun
 from app.models.user import User, UserRole
+from app.models.facebook_groups import FacebookGroup, FacebookGroupRuleHistory, FacebookGroupPost
 
 __all__ = [
     "User",
@@ -44,4 +45,7 @@ __all__ = [
     "MarketingExperiment",
     "BackgroundJobRun",
     "JobRunStatus",
+    "FacebookGroup",
+    "FacebookGroupRuleHistory",
+    "FacebookGroupPost",
 ]
