@@ -1165,7 +1165,13 @@ function StepContact({
         <dl className="mt-6 grid gap-3 border-y border-brand-line py-4 sm:grid-cols-2">
           <div>
             <dt className="text-xs font-semibold uppercase tracking-[0.14em] text-brand-ink/60">Estimated price</dt>
+            {Number(saved.discount_percent ?? 0) > 0 && (
+              <div className="mt-1 text-sm text-brand-ink/60 line-through">£{Number(saved.original_total_gbp).toFixed(2)}</div>
+            )}
             <dd className="mt-1 font-display text-2xl text-brand-ink">£{Number(saved.total_gbp).toFixed(2)}</dd>
+            {Number(saved.discount_percent ?? 0) > 0 && (
+              <p className="mt-1 text-sm font-semibold text-restore-dark">{Number(saved.discount_percent)}% volume discount · You saved £{Number(saved.discount_saving_gbp).toFixed(2)}</p>
+            )}
           </div>
           <div>
             <dt className="text-xs font-semibold uppercase tracking-[0.14em] text-brand-ink/60">Quotation reference</dt>
