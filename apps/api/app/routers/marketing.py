@@ -695,3 +695,90 @@ async def acquisition_summary(
     campaigns = (await db.execute(select(RegionalCampaign.status, func.count()).group_by(RegionalCampaign.status))).all()
     drafts = await db.scalar(select(func.count()).select_from(OutreachMessage).where(OutreachMessage.status == OutreachMessageStatus.PENDING_APPROVAL))
     return {"prospect_stages": {stage.value: count for stage, count in stages}, "campaign_stages": {stage.value: count for stage, count in campaigns}, "outreach_pending": int(drafts or 0), "external_delivery_verified": False}
+
+
+@router.get("/growth-engine")
+async def growth_engine_dashboard(
+    db: Annotated[AsyncSession, Depends(get_db)],
+    _: Annotated[User, Depends(get_current_admin)],
+) -> dict:
+    """Verified capacity and stored marketing records, plus draft creative hypotheses."""
+    from app.services.marketing.growth_engine import build_growth_snapshot
+    return await build_growth_snapshot(db)
+
+
+@router.get("/growth-engine/attribution")
+async def growth_engine_attribution(
+    db: Annotated[AsyncSession, Depends(get_db)],
+    _: Annotated[User, Depends(get_current_admin)],
+    days: int = 30,
+) -> dict:
+    from app.services.marketing.attributed_performance import attributed_performance
+    if days not in (7, 30, 90):
+        raise HTTPException(status_code=422, detail="Supported reporting windows: 7, 30 or 90 days")
+    return await attributed_performance(db, days=days)
+
+
+@router.get("/growth-engine/meta")
+async def growth_engine_meta_insights(
+    _: Annotated[User, Depends(get_current_admin)],
+    days: int = 7,
+) -> dict:
+    """Actual Meta campaign performance, read only and never cached as fake CRM leads."""
+    from app.services.marketing.meta_campaign_insights import fetch_meta_campaign_insights
+    if days not in (7, 30):
+        raise HTTPException(status_code=422, detail="Supported Meta windows: 7 or 30 days")
+    return await fetch_meta_campaign_insights(days=days)
+
+
+@router.post("/growth-engine/plan")
+async def save_growth_engine_plan(
+    db: Annotated[AsyncSession, Depends(get_db)],
+    user: Annotated[User, Depends(get_current_admin_writer)],
+) -> dict:
+    """Record a reviewable plan, not a launch, budget change or external ad."""
+    from app.models.marketing_ops import MarketingDirectorRun
+    from app.services.marketing.growth_engine import build_growth_snapshot
+    snapshot = await build_growth_snapshot(db)
+    plan = MarketingDirectorRun(
+        run_type="growth_engine",
+        summary=f"Meta creative test plan for {snapshot.get('focus_area') or 'unallocated territory'}; owner review required",
+        recommendations_json={"creative_tests": snapshot["creatives"], "territories": snapshot["areas"][:5],
+                              "strategy": snapshot["strategy"], "budget_scenario": snapshot["budget_scenario"]},
+        evidence_json={"generated_at": snapshot["generated_at"], "capacity": snapshot["global_capacity"],
+                       "funnel": snapshot["funnel"], "guardrails": snapshot["guardrails"]},
+        pre_launch_mode=True,
+    )
+    db.add(plan)
+    await db.flush()
+    await record_audit(
+        db, actor_type="user", actor_id=str(user.id),
+        action="marketing.growth_engine_plan_drafted", entity_type="marketing_director_run",
+        entity_id=plan.id,
+        detail={"focus_area": snapshot["focus_area"], "external_actions": False,
+                "owner_approval_required": True},
+    )
+    await db.commit()
+    return {"plan_id": str(plan.id), "saved": True, "external_actions": False,
+            "spend_authorised": False, "published": False,
+            "message": "Growth plan saved as an internal draft; approval required for any advertising spend or publication."}
+
+
+@router.get("/growth-engine/history")
+async def growth_engine_history(
+    db: Annotated[AsyncSession, Depends(get_db)],
+    _: Annotated[User, Depends(get_current_admin)],
+) -> dict:
+    from app.models.marketing_ops import MarketingDirectorRun
+    rows = (await db.scalars(select(MarketingDirectorRun)
+            .where(MarketingDirectorRun.run_type == "growth_engine")
+            .order_by(MarketingDirectorRun.created_at.desc()).limit(20))).all()
+    return {
+        "plans": [
+            {"id": str(row.id), "summary": row.summary,
+             "created_at": row.created_at.isoformat(),
+             "review_required": True, "proposals": row.recommendations_json}
+            for row in rows
+        ],
+        "source": "persisted_owner_requested_drafts",
+    }
