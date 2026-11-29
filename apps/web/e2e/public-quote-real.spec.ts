@@ -265,3 +265,46 @@ for (const scenario of [
     await expect(page.getByText(/Marl Coatings tarmac recolouring/)).toHaveCount(0);
   });
 }
+
+test("500m² tarmac shows exact 20% saving in mobile quotation and confirmation", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/quote");
+  const essential = page.getByRole("button", { name: "Essential only" });
+  if (await essential.isVisible().catch(() => false)) await essential.click();
+  await page.getByLabel("Postcode").fill("L39 2YG");
+  await page.getByLabel("Town (optional)").fill("Ormskirk");
+  await page.getByRole("button", { name: "Check coverage" }).click();
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByPlaceholder("Length (m)").first().fill("25");
+  await page.getByPlaceholder("Width (m)").first().fill("20");
+  for (let i = 0; i < 3; i++) await page.getByRole("button", { name: "Continue" }).click();
+  const provisionalPromise = page.waitForResponse(r => r.url().includes("/quotations/provisional") && r.request().method() === "POST");
+  await page.getByRole("button", { name: "I just want an estimate" }).click();
+  const response = await provisionalPromise;
+  expect(response.ok()).toBeTruthy();
+  const quote = await response.json();
+  expect(Number(quote.discount_percent)).toBe(20);
+  const originalPence = Math.round(Number(quote.original_total_gbp) * 100);
+  const savingPence = Math.round(Number(quote.discount_saving_gbp) * 100);
+  const finalPence = Math.round(Number(quote.total_gbp) * 100);
+  expect(savingPence).toBe(Math.round(originalPence * 0.20));
+  expect(finalPence).toBe(originalPence - savingPence);
+  await expect(page.getByText(/20% larger-area discount/)).toBeVisible();
+  await expect(page.getByText(/volume discount/)).toBeVisible();
+  await expect(page.getByText(/Travel|distance fee|travel charge/i)).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Email me my estimate" }).click();
+  await page.getByLabel("Your name").fill("Volume Discount Customer");
+  await page.getByLabel("Email").fill("mobile.volume@example.co.uk");
+  await page.getByLabel("Property address").fill("1 Test Lane");
+  const savedPromise = page.waitForResponse(r => r.url().includes("/quotations/submit") && r.request().method() === "POST");
+  await page.getByRole("button", { name: "Email my estimate" }).click();
+  const savedResponse = await savedPromise;
+  expect(savedResponse.ok()).toBeTruthy();
+  const saved = await savedResponse.json();
+  expect(Number(saved.total_gbp)).toBe(Number(quote.total_gbp));
+  expect(Number(saved.discount_percent)).toBe(20);
+  expect(Number(saved.discount_saving_gbp)).toBe(Number(quote.discount_saving_gbp));
+  await expect(page.getByText(/You saved £/)).toBeVisible();
+});
