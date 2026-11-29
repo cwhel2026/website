@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import smtplib
 from datetime import UTC, datetime
 from email.message import EmailMessage
 from uuid import UUID
+from decimal import Decimal
 
 from fastapi import HTTPException
 from sqlalchemy import func, select
@@ -16,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import get_settings
 from app.models.crm import Customer, CustomerProperty, Enquiry, OwnerFollowUp, PipelineStage
 from app.models.notifications import NotificationPriority
-from app.models.quotation import Quotation, QuotationSection
+from app.models.quotation import Quotation, QuotationSection, QuotationCalculation
 from app.models.quotation_photo import QuotePhoto, QuotePhotoSet
 from app.services.notifications.outbox import deliver_telegram_outbox_item, enqueue_notification
 
@@ -138,6 +140,29 @@ def _send_smtp(message: EmailMessage) -> None:
         smtp.send_message(message)
 
 
+def estimate_email_text(*, customer_name: str, postcode: str, total_gbp: str,
+                        included: list[str], original_total_gbp: str | None = None,
+                        discount_percent: str = "0", saving_gbp: str = "0") -> str:
+    lines = "\\n".join(f"- {item}" for item in included) or "- Driveway restoration as described"
+    discount_line = ""
+    if Decimal(discount_percent) > 0 and original_total_gbp is not None:
+        discount_line = (
+            f"Original estimate: £{Decimal(original_total_gbp):,.2f}\\n"
+            f"Larger-area discount: {Decimal(discount_percent):g}%\\n"
+            f"Your saving: £{Decimal(saving_gbp):,.2f}\\n"
+            f"Discounted estimate: £{Decimal(total_gbp):,.2f}\\n\\n"
+        )
+    return (
+        f"Hello {customer_name},\\n\\n"
+        f"Your estimated price for the property at {postcode} is £{Decimal(total_gbp):,.2f}.\\n\\n"
+        f"{discount_line}"
+        f"Included:\\n{lines}\\n\\n"
+        "This is an estimate, not a confirmed booking. Any additional repairs or "
+        "scope changes will be discussed and agreed before work starts.\\n\\n"
+        "SurfaceCoat Ltd\\nRestore. Protect. Transform.\\n"
+    )
+
+
 async def send_estimate_email(
     *,
     to_email: str,
@@ -146,24 +171,22 @@ async def send_estimate_email(
     total_gbp: str,
     postcode: str,
     included: list[str],
+    original_total_gbp: str | None = None,
+    discount_percent: str = "0",
+    saving_gbp: str = "0",
 ) -> str:
     if not smtp_configured():
         return "not_sent_smtp_unconfigured"
     settings = get_settings()
-    lines = "\n".join(f"- {item}" for item in included) or "- Driveway restoration as described"
     message = EmailMessage()
     message["Subject"] = f"Your SurfaceCoat estimate {reference}"
     message["From"] = f"SurfaceCoat Ltd <{settings.outreach_from_email}>"
     message["To"] = to_email
-    message.set_content(
-        f"Hello {customer_name},\n\n"
-        f"Your estimated price for the property at {postcode} is £{total_gbp}.\n\n"
-        f"Included:\n{lines}\n\n"
-        "This is an estimate. It is not a confirmed booking. "
-        "We confirm the final price after checking the measurements on site.\n\n"
-        "SurfaceCoat Ltd\n"
-        "Restore. Protect. Transform.\n"
-    )
+    message.set_content(estimate_email_text(
+        customer_name=customer_name, postcode=postcode, total_gbp=total_gbp,
+        included=included, original_total_gbp=original_total_gbp,
+        discount_percent=discount_percent, saving_gbp=saving_gbp,
+    ))
     try:
         await asyncio.to_thread(_send_smtp, message)
     except Exception:
@@ -340,6 +363,13 @@ async def follow_up_customer_request(
         "not_sent_smtp_unconfigured",
     }:
         total = quotation.total_inc_vat_gbp if quotation else ""
+        discount_data = {}
+        if quotation:
+            calc = await db.scalar(select(QuotationCalculation)
+                                   .where(QuotationCalculation.quotation_id == quotation.id)
+                                   .order_by(QuotationCalculation.version.desc()).limit(1))
+            if calc:
+                discount_data = json.loads(calc.breakdown_json).get("volume_discount") or {}
         enquiry.email_delivery = await send_estimate_email(
             to_email=body.email,
             customer_name=body.full_name,
@@ -347,6 +377,9 @@ async def follow_up_customer_request(
             total_gbp=f"{total}",
             postcode=body.postcode,
             included=included,
+            original_total_gbp=str(discount_data.get("original_gbp", total)),
+            discount_percent=str(discount_data.get("percent", 0)),
+            saving_gbp=str(discount_data.get("saving_gbp", 0)),
         )
     summary = await build_owner_alert(
         db,
