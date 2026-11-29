@@ -274,9 +274,12 @@ async def test_vat_is_omitted_unless_the_company_is_registered():
     )
     assert plain.vat_gbp == Decimal("0.00")
     assert plain.total_inc_vat_gbp == plain.subtotal_ex_vat_gbp == Decimal("830.00")
-    assert taxed.subtotal_ex_vat_gbp == Decimal("830.00")
-    assert taxed.vat_gbp == Decimal("166.00")
+    # £996 becomes £1000 after the £5 rounding uplift. The *actual*
+    # customer gross is taxable; a future booking deposit must reconcile.
+    assert taxed.subtotal_ex_vat_gbp == Decimal("833.33")
+    assert taxed.vat_gbp == Decimal("166.67")
     assert taxed.total_inc_vat_gbp == Decimal("1000.00")
+    assert taxed.subtotal_ex_vat_gbp + taxed.vat_gbp == taxed.total_inc_vat_gbp
     assert taxed.breakdown["lines"][-1]["label"] == "Round up to £5"
 
 

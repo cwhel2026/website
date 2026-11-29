@@ -318,8 +318,6 @@ async def calculate_quotation(
     # Customer-approved volume discount applies exactly once to the complete
     # customer price, with no separate public travel charge or altered rate.
     original_total = total_payable
-    original_net = subtotal_ex_vat
-    original_vat = vat_gbp
     internal_cost_base = money(labour_cost + materials_cost + travel)
     working_days = max(1, int(
         ((labour_hours / Decimal(crew_size)) / Decimal("8")).to_integral_value(
@@ -358,16 +356,16 @@ async def calculate_quotation(
     if discount["saving_gbp"] > 0:
         total_payable = discount["final_gbp"]
         total_inc_vat = total_payable
-        if vat_charged:
-            # Preserve the VAT split on the new total without recasting the
-            # pre-discount rounding uplift as VAT.
-            fraction = total_payable / original_total
-            subtotal_ex_vat = money(original_net * fraction)
-            vat_gbp = money(original_vat * fraction)
-            # Original prices include a rounding uplift beyond the exact VAT
-            # invoice components. Keep that difference in the customer total.
-        else:
+        if not vat_charged:
             subtotal_ex_vat = total_payable
+
+    if vat_charged:
+        # The invoice, deposit and GoCardless workflows require net + VAT to
+        # equal the *actual customer payable total*. Rounding the gross to £5
+        # changes its tax-inclusive value, so reverse-calculate VAT from the
+        # frozen customer price, whether or not a discount applies.
+        vat_gbp = money(total_payable * data.vat_rate / (Decimal("1") + data.vat_rate))
+        subtotal_ex_vat = money(total_payable - vat_gbp)
     total_cost = money(internal_cost_base + discount["marketing_gbp"])
     revenue_ex_vat = money(total_payable - vat_gbp)
     contribution = money(revenue_ex_vat - total_cost)
@@ -380,7 +378,9 @@ async def calculate_quotation(
     )
     meets_margin = margin_ratio >= min_margin_pct
 
-    requires_approval = not meets_margin or (discount["tier_percent"] > 0 and discount["below_target_margin"]) or total_inc_vat >= Decimal("5000")
+    # Use the net-of-VAT profitability calculation, not a gross-inclusive
+    # approximation, when deciding whether the 50% target needs owner review.
+    requires_approval = not meets_margin or total_inc_vat >= Decimal("5000")
 
     breakdown = {
         "profile_id": str(profile.id),
@@ -400,7 +400,7 @@ async def calculate_quotation(
             "percent": float(discount["applied_percent"]),
             "saving_gbp": float(discount["saving_gbp"]),
             "final_gbp": float(discount["final_gbp"]),
-            "below_target_margin": bool(discount["below_target_margin"]),
+            "below_target_margin": bool(not meets_margin),
             "marketing_percent": float(marketing_percent),
             "policy_source": "owner_configured" if configured_discount_policy else "approved_defaults",
         },
