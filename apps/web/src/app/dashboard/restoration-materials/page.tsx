@@ -23,6 +23,10 @@ type Catalogue = { services: Service[]; note: string };
 type EstimateLine = { component: string; unit: string; quantity: string; packs: number; consumed_cost_gbp: string; purchase_cost_gbp: string };
 type Estimate = { lines: EstimateLine[]; consumed_cost_gbp: string; purchase_cost_gbp: string };
 type FormFields = Omit<Product, "service_slug" | "component">;
+type Labour = { hours_per_sqm: string; fixed_hours: string; hourly_cost_gbp: string; crew_size: number };
+type LabourEntry = { service_slug: string; configured: boolean; labour: Labour | null };
+type LabourList = { services: LabourEntry[]; note: string };
+const defaultLabour: Labour = { hours_per_sqm: "", fixed_hours: "", hourly_cost_gbp: "", crew_size: 1 };
 
 const labelFor: Record<string, string> = {
   "tarmac-driveway-restoration": "Tarmac recolouring",
@@ -51,6 +55,10 @@ export default function RestorationMaterialsPage() {
   const [area, setArea] = useState("84");
   const [estimate, setEstimate] = useState<Estimate | null>(null);
   const [loading, setLoading] = useState(true);
+  const [labourList, setLabourList] = useState<LabourList | null>(null);
+  const [labourService, setLabourService] = useState("block-paving-cleaning-sealing");
+  const [labour, setLabour] = useState<Labour>(defaultLabour);
+  const [labourBusy, setLabourBusy] = useState(false);
   const [saving, setSaving] = useState(false);
   const [estimating, setEstimating] = useState(false);
   const [message, setMessage] = useState("");
@@ -62,6 +70,8 @@ export default function RestorationMaterialsPage() {
     try {
       const data = await apiGet<Catalogue>("/api/v1/restoration-products", token);
       setCatalogue(data);
+      const labourData = await apiGet<LabourList>("/api/v1/restoration-products/labour", token);
+      setLabourList(labourData);
     } catch (err) {
       setError(humanError(err));
     } finally {
@@ -157,6 +167,31 @@ export default function RestorationMaterialsPage() {
     }
   }
 
+  function selectLabour(serviceSlug: string) {
+    setLabourService(serviceSlug);
+    const entry = labourList?.services.find(s => s.service_slug === serviceSlug);
+    setLabour(entry?.labour ?? defaultLabour);
+    setError(""); setMessage("");
+  }
+
+  async function saveLabour(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (labourBusy) return;
+    setError(""); setMessage(""); setLabourBusy(true);
+    try {
+      if (!labour.hours_per_sqm.trim() || !labour.fixed_hours.trim() || !labour.hourly_cost_gbp.trim()) {
+        throw new Error("Enter verified labour timings and hourly cost.");
+      }
+      const token = getToken();
+      if (!token) throw new Error("Sign in to change labour assumptions.");
+      await apiPut("/api/v1/restoration-products/labour/" + encodeURIComponent(labourService), labour, token);
+      const data = await apiGet<LabourList>("/api/v1/restoration-products/labour", token);
+      setLabourList(data);
+      setMessage("Internal labour settings saved for " + (labelFor[labourService] ?? labourService) + ". Customer selling prices are unchanged.");
+    } catch (err) { setError(humanError(err)); }
+    finally { setLabourBusy(false); }
+  }
+
   const field = (label: string, key: keyof FormFields, options?: { step?: string; min?: string; type?: string }) => (
     <label className="block text-sm font-medium text-slate-700" key={key}>
       {label}
@@ -244,6 +279,41 @@ export default function RestorationMaterialsPage() {
               </section>
             ) : null}
           </div>
+
+          <section className="mt-5 rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
+            <h2 className="font-semibold text-slate-900">Labour cost settings</h2>
+            <p className="mt-1 text-xs text-slate-600">Person-hours per m², fixed setup hours and crew size. These affect internal estimates and approval margins only, not customer quote rates.</p>
+            <div className="mt-4 flex flex-wrap gap-2">
+              {(labourList?.services ?? []).map(entry => (
+                <button key={entry.service_slug} type="button" onClick={() => selectLabour(entry.service_slug)}
+                  aria-pressed={labourService === entry.service_slug}
+                  className={"rounded-lg border px-3 py-2 text-xs font-medium " +
+                    (labourService === entry.service_slug ? "border-emerald-700 bg-emerald-50 text-emerald-900" : "border-slate-200 text-slate-700")}>
+                  {labelFor[entry.service_slug] ?? entry.service_slug}{entry.configured ? " ✓" : " (provisional)"}
+                </button>
+              ))}
+            </div>
+            {labourList ? <form onSubmit={event => void saveLabour(event)} className="mt-4 grid gap-3 sm:grid-cols-2">
+              {([
+                ["hours_per_sqm", "Person-hours per m²", "0.0001"],
+                ["fixed_hours", "Fixed setup hours per person", "0.01"],
+                ["hourly_cost_gbp", "Cost per person-hour (£)", "0.01"],
+                ["crew_size", "Crew size", "1"],
+              ] as const).map(([key, label, step]) => (
+                <label key={key} className="text-sm font-medium text-slate-700">
+                  {label}
+                  <input required type="number" min={key === "hours_per_sqm" ? "0.0001" : key === "crew_size" ? "1" : "0"}
+                    step={step} value={labour[key]} onChange={event => setLabour(previous => ({
+                      ...previous, [key]: key === "crew_size" ? Number(event.target.value) : event.target.value,
+                    }))} className="mt-1 block min-h-11 w-full rounded-lg border border-slate-300 px-3 py-2 text-base" />
+                </label>
+              ))}
+              <button type="submit" disabled={labourBusy}
+                className="min-h-12 rounded-lg bg-emerald-800 px-4 py-3 text-sm font-semibold text-white disabled:opacity-50 sm:col-span-2 sm:w-fit">
+                {labourBusy ? "Saving…" : "Save internal labour settings"}
+              </button>
+            </form> : <p className="mt-2 text-sm text-slate-600">Labour settings unavailable.</p>}
+          </section>
 
           {chosen ? (
             <form onSubmit={event => void save(event)} className="mt-5 rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
