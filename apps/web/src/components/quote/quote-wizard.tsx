@@ -61,6 +61,7 @@ type ProvisionalQuotation = {
   input_fingerprint: string;
   total_gbp: string | number | null;
   vat_applied: boolean;
+  travel_estimated?: boolean;
   customer_note: string;
   repairs_note: string;
   included: PackageItem[];
@@ -77,6 +78,7 @@ type SavedQuotation = {
   reference: string;
   total_gbp: string | number;
   vat_applied: boolean;
+  travel_estimated?: boolean;
   intention: string;
   appointment_confirmed: boolean;
   email_sent: boolean;
@@ -1069,6 +1071,11 @@ function QuoteResultCard({
         </div>
       )}
       <p className="mx-auto mt-6 max-w-md text-sm leading-relaxed text-brand-ink/75">{result.repairs_note}</p>
+      {result.travel_estimated && (
+        <p role="status" className="mx-auto mt-4 max-w-md rounded-md border border-amber-500/60 bg-amber-50 p-3 text-left text-sm leading-relaxed text-amber-950">
+          Travel is included using an approximate postcode-based distance while live routing is unavailable. Your estimate may change if actual driving costs differ; any change will be agreed before booking.
+        </p>
+      )}
       <p className="mx-auto mt-3 max-w-md text-sm leading-relaxed text-brand-ink/75">{result.customer_note}</p>
       <div className="mx-auto mt-8 flex max-w-md flex-col gap-3 text-left">
         <button
@@ -1168,6 +1175,9 @@ function StepContact({
             </li>
           ))}
         </ol>
+        {saved.travel_estimated && (
+          <p className="mt-3 text-sm text-amber-900">The travel cost in this estimate used an approximate postcode distance. We will agree any change before your booking is confirmed.</p>
+        )}
         <p className="mt-6 text-sm text-brand-ink/75">
           This is a booking request. Your visit is not booked until we agree it with you.
         </p>
