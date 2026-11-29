@@ -12,6 +12,7 @@ const TABS = [
   { href: "/dashboard/marketing/leads", label: "Leads" },
   { href: "/dashboard/marketing/creative-intelligence", label: "Creative" },
   { href: "/dashboard/marketing/geo", label: "Geo" },
+  { href: "/dashboard/marketing/facebook-groups", label: "Facebook Groups" },
   { href: "/dashboard/marketing/budget", label: "Budget" },
   { href: "/dashboard/marketing/growth-fund", label: "Growth fund" },
   { href: "/dashboard/marketing/recommendations", label: "AI" },
