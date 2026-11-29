@@ -37,12 +37,12 @@ type Attribution = {
   events_truncated: boolean; warning: string;
 };
 type MetaCampaign = {
-  campaign_id: string; campaign_name: string; spend_gbp: string;
+  campaign_id: string; campaign_name: string; spend_account_currency: string;
   impressions: number; clicks: number; click_through_rate_percent: string | null;
 };
 type Meta = {
   ok: boolean; reason?: string; source?: string; window_days?: number; campaigns: MetaCampaign[];
-  total_spend_gbp?: string; possibly_truncated?: boolean; warning?: string;
+  total_spend_gbp?: string | null; total_spend_account_currency?: string; account_currency?: string; possibly_truncated?: boolean; warning?: string;
 };
 type SavedPlan = { plan_id: string; saved: boolean; external_actions: boolean; spend_authorised: boolean; message: string };
 
@@ -233,12 +233,12 @@ export default function GrowthEnginePage() {
         {meta && !meta.ok && <p className="mt-3 text-xs text-amber-800">{meta.reason || "Meta is not connected."}</p>}
         {meta?.ok && (
           <div className="mt-4">
-            <p className="text-sm font-semibold">Platform-reported 7-day spend: {gbp(meta.total_spend_gbp)}</p>
+            <p className="text-sm font-semibold">Platform-reported 7-day spend: {meta.account_currency === "GBP" ? gbp(meta.total_spend_gbp) : (meta.total_spend_account_currency ?? "Unknown") + " " + (meta.account_currency ?? "currency unknown")}</p>
             {meta.campaigns.length === 0 ? <p className="mt-2 text-xs text-slate-600">No reported campaigns in this period.</p> : (
               <div className="mt-2 space-y-2">
                 {meta.campaigns.map(c => <div key={c.campaign_id} className="rounded-lg bg-slate-50 p-3 text-xs">
                   <strong>{c.campaign_name}</strong>
-                  <p className="mt-1">Spend: {gbp(c.spend_gbp)} · Impressions: {c.impressions.toLocaleString("en-GB")} · Clicks: {c.clicks.toLocaleString("en-GB")}</p>
+                  <p className="mt-1">Spend: {meta.account_currency === "GBP" ? gbp(c.spend_account_currency) : c.spend_account_currency + " " + (meta.account_currency ?? "")} · Impressions: {c.impressions.toLocaleString("en-GB")} · Clicks: {c.clicks.toLocaleString("en-GB")}</p>
                   <p>Click-through rate: {c.click_through_rate_percent ?? "Not available"}{c.click_through_rate_percent ? "%" : ""}</p>
                 </div>)}
               </div>
