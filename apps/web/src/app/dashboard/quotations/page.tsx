@@ -6,6 +6,19 @@ import { apiGet, apiPatch, apiPost } from "@/lib/api";
 import { getToken } from "@/lib/auth-client";
 
 type Line = { label: string; amount_gbp?: number };
+type QuoteBreakdown = {
+  lines?: Line[];
+  volume_discount?: { original_gbp: number; percent: number; saving_gbp: number; final_gbp: number; below_target_margin: boolean };
+  costs?: {
+    materials_gbp?: number; labour_gbp?: number; travel_gbp?: number;
+    marketing_gbp?: number; equipment_gbp?: number; consumables_gbp?: number;
+    total_cost_gbp?: number; estimated_profit_gbp?: number;
+    estimated_profit_margin_percent?: number; cost_inputs_provisional?: boolean;
+    working_days?: number;
+  };
+  estimated_working_days?: number;
+  estimated_profit_per_working_day_gbp?: number;
+};
 
 type PhotoReview = {
   id: string;
@@ -32,7 +45,7 @@ type Quotation = {
   meets_minimum_margin: boolean;
   requires_approval: boolean;
   created_at: string;
-  breakdown?: { lines?: Line[] } | null;
+  breakdown?: QuoteBreakdown | null;
 };
 
 export default function QuotationsPage() {
@@ -165,11 +178,44 @@ export default function QuotationsPage() {
                 <td>
                   £{Number(q.total_inc_vat_gbp).toFixed(2)}
                   {q.vat_charged ? " inc. VAT" : ""}
-                  {q.breakdown?.lines && q.breakdown.lines.length > 0 ? (
+                  {q.breakdown?.volume_discount?.percent ? (
+                    <p className="mt-1 text-xs font-semibold text-emerald-700">
+                      {q.breakdown.volume_discount.percent}% discount · Saved £{Number(q.breakdown.volume_discount.saving_gbp).toFixed(2)}
+                    </p>
+                  ) : null}
+                  {q.breakdown && (
                     <details className="mt-1 text-xs text-slate-600">
-                      <summary>Internal breakdown</summary>
-                      <ul className="mt-1 space-y-0.5">
-                        {q.breakdown.lines.map((line) => (
+                      <summary>Internal breakdown & profitability</summary>
+                      {q.breakdown.volume_discount && Number(q.breakdown.volume_discount.percent) > 0 ? (
+                        <div className="mt-2">
+                          <p>Original quote: £{Number(q.breakdown.volume_discount.original_gbp).toFixed(2)}</p>
+                          <p>Volume saving: £{Number(q.breakdown.volume_discount.saving_gbp).toFixed(2)}</p>
+                          <p>Final quote: £{Number(q.breakdown.volume_discount.final_gbp).toFixed(2)}</p>
+                        </div>
+                      ) : null}
+                      {q.breakdown.costs ? (
+                        <div className="mt-2 grid gap-1 border-t border-slate-200 pt-2">
+                          <p>Materials: £{Number(q.breakdown.costs.materials_gbp ?? 0).toFixed(2)}</p>
+                          <p>Labour: £{Number(q.breakdown.costs.labour_gbp ?? 0).toFixed(2)}</p>
+                          <p>Travel (internal only): £{Number(q.breakdown.costs.travel_gbp ?? 0).toFixed(2)}</p>
+                          <p>Equipment: £{Number(q.breakdown.costs.equipment_gbp ?? 0).toFixed(2)}</p>
+                          <p>Consumables: £{Number(q.breakdown.costs.consumables_gbp ?? 0).toFixed(2)}</p>
+                          <p>Marketing allocation: £{Number(q.breakdown.costs.marketing_gbp ?? 0).toFixed(2)}</p>
+                          <p className="font-semibold">Total estimated costs: £{Number(q.breakdown.costs.total_cost_gbp ?? 0).toFixed(2)}</p>
+                          <p className="font-semibold">Estimated profit: £{Number(q.breakdown.costs.estimated_profit_gbp ?? 0).toFixed(2)}</p>
+                          <p>Estimated margin: {Number(q.breakdown.costs.estimated_profit_margin_percent ?? 0).toFixed(1)}%</p>
+                          <p>Estimated working days: {q.breakdown.estimated_working_days ?? q.breakdown.costs.working_days ?? "Not available"}</p>
+                          <p>Estimated profit per day: £{Number(q.breakdown.estimated_profit_per_working_day_gbp ?? 0).toFixed(2)}</p>
+                          {q.breakdown.costs.cost_inputs_provisional && (
+                            <p className="font-medium text-amber-700">Provisional costs: configure verified supplier and labour data before relying on this margin.</p>
+                          )}
+                          {q.breakdown.volume_discount?.below_target_margin && (
+                            <p className="font-medium text-amber-700">Below the configured target profit margin. Owner review required.</p>
+                          )}
+                        </div>
+                      ) : null}
+                      <ul className="mt-3 space-y-0.5 border-t border-slate-200 pt-2">
+                        {(q.breakdown.lines ?? []).map((line) => (
                           <li key={line.label} className="flex justify-between gap-4">
                             <span>{line.label}</span>
                             <span>{line.amount_gbp != null ? `£${Number(line.amount_gbp).toFixed(2)}` : ""}</span>
