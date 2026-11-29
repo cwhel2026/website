@@ -68,6 +68,7 @@ type ProvisionalQuotation = {
   surface_supported: boolean;
   unsupported_reason?: string | null;
   total_area_sqm?: string | number | null;
+  requires_review?: boolean;
 };
 
 type SuggestedWindow = { label: string; starts: string; kind: string };
@@ -281,7 +282,8 @@ export function QuoteWizard() {
         return;
       }
       if (data.total_gbp == null) {
-        setError("Unable to calculate a price for these inputs.");
+        setError(data.unsupported_reason ?? "Unable to calculate a price for these inputs.");
+        setProvisional(null);
         return;
       }
       setProvisional(data);
@@ -1015,11 +1017,12 @@ function StepQuote({
 }) {
   if (loading) return <p className="text-center py-12 text-asphalt/70">Calculating your estimate…</p>;
   if (error) return (
-    <div>
+    <div role="alert">
       <p className="text-sm text-red-700">{error}</p>
-      <button type="button" className="btn-primary mt-4" onClick={onRecalc}>
-        Try again
-      </button>
+      <div className="mt-4 flex flex-wrap gap-3">
+        <Link href="/contact" className="btn-primary">Request a personalised quote</Link>
+        <button type="button" className="btn-secondary" onClick={onRecalc}>Try again</button>
+      </div>
     </div>
   );
   if (!result) return <p className="text-sm text-asphalt/70">Press Calculate estimate to see your price.</p>;
@@ -1059,6 +1062,12 @@ function QuoteResultCard({
           </li>
         ))}
       </ul>
+      {result.requires_review && (
+        <div className="mx-auto mt-6 max-w-md rounded-md border border-amber-500 bg-amber-50 p-4 text-left text-sm text-amber-950">
+          <p className="font-semibold">Site assessment required</p>
+          <p className="mt-1">The selected condition may need repairs or extra preparation. This is an estimate for the standard selected restoration only; we will review the surface and agree any additional work separately before booking.</p>
+        </div>
+      )}
       <p className="mx-auto mt-6 max-w-md text-sm leading-relaxed text-brand-ink/75">{result.repairs_note}</p>
       <p className="mx-auto mt-3 max-w-md text-sm leading-relaxed text-brand-ink/75">{result.customer_note}</p>
       <div className="mx-auto mt-8 flex max-w-md flex-col gap-3 text-left">
