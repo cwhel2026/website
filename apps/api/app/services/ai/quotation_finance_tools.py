@@ -30,6 +30,7 @@ def summarise(q: Quotation, breakdown: dict) -> dict:
         "area_sqm": str(q.total_area_sqm),
         "original_gbp": str(original), "discount_percent": str(discount.get("percent", 0)),
         "saving_gbp": str(saving), "final_gbp": str(final),
+        "marketing_percent": str(discount.get("marketing_percent", 5)),
         "materials_gbp": str(_money(costs.get("materials_gbp"))),
         "labour_gbp": str(_money(costs.get("labour_gbp"))),
         "travel_gbp": str(_money(costs.get("travel_gbp"))),
@@ -100,7 +101,7 @@ async def maximum_margin_discount(db: AsyncSession, reference: str, target_margi
     costs_ex_marketing = _money(row["estimated_total_cost_gbp"]) - _money(row["marketing_gbp"])
     if original <= 0:
         return {"error": "A positive original price is required."}
-    denominator = D("1") - target_margin / 100 - D("0.05")
+    denominator = D("1") - target_margin / 100 - _money(row["marketing_percent"]) / 100
     if denominator <= 0:
         return {"error": "Margin plus marketing exceeds revenue."}
     min_revenue = costs_ex_marketing / denominator
