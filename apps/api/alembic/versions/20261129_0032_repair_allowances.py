@@ -17,6 +17,7 @@ def upgrade():
         sa.Column("moderate_gbp", sa.Numeric(12, 2), nullable=False, server_default="100"),
         sa.Column("significant_gbp", sa.Numeric(12, 2), nullable=False, server_default="200"),
         sa.CheckConstraint("good_gbp >= 0 AND minor_gbp >= 0 AND moderate_gbp >= 0 AND significant_gbp >= 0"),
+        if_not_exists=True,
     )
 
 
