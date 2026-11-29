@@ -23,7 +23,7 @@ CUSTOMER_NOTE = (
     "Any repairs will be assessed and a final price confirmed before booking."
 )
 REPAIRS_NOTE = (
-    "Repair allowances are provisional. We may ask for photographs of any damage after you enquire, "
+    "Additional repairs are priced provisionally. We may ask for photographs of any damage after you enquire, "
     "so we can agree the final repair price with you."
 )
 PROVISIONAL_DISCLAIMER = CUSTOMER_NOTE
