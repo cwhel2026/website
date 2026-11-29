@@ -40,7 +40,7 @@ async def marketing_funnel_attribution(db: AsyncSession, *, days: int = 90) -> d
     booked_jobs = await db.scalar(
         select(func.count())
         .select_from(Job)
-        .where(Job.created_at >= since, Job.status.notin((JobStatus.CANCELLED,)))
+        .where(Job.created_at >= since, Job.status.not_in((JobStatus.CANCELLED,)))
     )
     completed = await db.scalar(
         select(func.count())
@@ -49,12 +49,12 @@ async def marketing_funnel_attribution(db: AsyncSession, *, days: int = 90) -> d
     )
     invoiced = await db.scalar(
         select(func.coalesce(func.sum(Invoice.total_inc_vat_gbp), 0)).where(
-            Invoice.created_at >= since, Invoice.status.notin((InvoiceStatus.VOID, InvoiceStatus.DRAFT))
+            Invoice.created_at >= since, Invoice.status.not_in((InvoiceStatus.VOID, InvoiceStatus.DRAFT))
         )
     )
     paid = await db.scalar(
         select(func.coalesce(func.sum(Invoice.amount_paid_gbp), 0)).where(
-            Invoice.created_at >= since, Invoice.status.notin((InvoiceStatus.VOID, InvoiceStatus.DRAFT))
+            Invoice.created_at >= since, Invoice.status.not_in((InvoiceStatus.VOID, InvoiceStatus.DRAFT))
         )
     )
     spend = await db.scalar(
