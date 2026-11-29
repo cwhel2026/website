@@ -10,6 +10,7 @@ class RestorationProduct(Base):
     __tablename__ = "restoration_products"
     __table_args__ = (
         CheckConstraint("coverage_sqm_per_unit > 0 AND pack_size > 0 AND pack_price_gbp >= 0"),
+        CheckConstraint("coverage_sqm_per_unit < 1000000 AND pack_size < 1000000"),
         CheckConstraint("coats BETWEEN 1 AND 10 AND waste_percent BETWEEN 0 AND 100"),
         CheckConstraint("unit IN ('litre', 'kg')"),
     )
