@@ -13,6 +13,7 @@ from app.models.territory import Territory
 from app.services.restoration_materials import MaterialSpec, estimate_materials
 from app.models.restoration_product import RestorationProduct
 from app.models.restoration_labour import RestorationLabourProfile
+from app.services.volume_discounts import volume_discount
 
 
 def money(value: Decimal) -> Decimal:
@@ -312,13 +313,30 @@ async def calculate_quotation(
         materials_cost = Decimal(material_plan['consumed_cost_gbp'])
         materials_per_sqm = money(materials_cost / total_area)
 
-    total_cost = money(labour_cost + materials_cost + travel)
+    # Customer-approved volume discount applies exactly once to the complete
+    # customer price, with no separate public travel charge or altered rate.
+    original_total = total_payable
+    original_net = subtotal_ex_vat
+    original_vat = vat_gbp
+    internal_cost_base = money(labour_cost + materials_cost + travel)
+    discount = volume_discount(
+        total_area, original_total, service_slug=data.service.slug,
+        costs=internal_cost_base,
+    )
+    total_payable = discount["final_gbp"]
+    total_inc_vat = total_payable
+    if vat_charged:
+        # Preserve original taxable base proportional to the discounted total.
+        fraction = total_payable / original_total
+        subtotal_ex_vat = money(original_net * fraction)
+        vat_gbp = money(total_payable - subtotal_ex_vat)
+    else:
+        subtotal_ex_vat = total_payable
+    total_cost = money(internal_cost_base + discount["marketing_gbp"])
     revenue_ex_vat = money(total_payable - vat_gbp)
     contribution = money(revenue_ex_vat - total_cost)
 
-    min_margin_pct = _rule_amount(rules, PricingRuleType.MIN_CONTRIBUTION_MARGIN) or Decimal(
-        "35"
-    )
+    min_margin_pct = Decimal("50") if discount["tier_percent"] else (_rule_amount(rules, PricingRuleType.MIN_CONTRIBUTION_MARGIN) or Decimal("35"))
     if min_margin_pct > Decimal("1"):
         min_margin_pct = min_margin_pct / Decimal("100")
     margin_ratio = (
@@ -326,7 +344,7 @@ async def calculate_quotation(
     )
     meets_margin = margin_ratio >= min_margin_pct
 
-    requires_approval = not meets_margin or total_inc_vat >= Decimal("5000")
+    requires_approval = not meets_margin or discount["below_target_margin"] or total_inc_vat >= Decimal("5000")
 
     breakdown = {
         "profile_id": str(profile.id),
@@ -339,6 +357,13 @@ async def calculate_quotation(
         "vat_rate_percent": float(vat_rate_percent),
         "net_before_rounding_gbp": float(net_before_round),
         "customer_total_gbp": float(total_payable),
+        "volume_discount": {
+            "original_gbp": float(discount["original_gbp"]),
+            "percent": float(discount["applied_percent"]),
+            "saving_gbp": float(discount["saving_gbp"]),
+            "final_gbp": float(discount["final_gbp"]),
+            "below_target_margin": bool(discount["below_target_margin"]),
+        },
         "minimum_rule": (
             "Works subtotal is raised to the greater of the pricing-rule minimum "
             "and the territory minimum. Travel is added after that. "
@@ -385,6 +410,9 @@ async def calculate_quotation(
             "material_plan": material_plan,
             "contribution_gbp": float(contribution),
             "total_cost_gbp": float(total_cost),
+            "marketing_gbp": float(discount["marketing_gbp"]),
+            "estimated_profit_gbp": float(contribution),
+            "estimated_profit_margin_percent": float(margin_ratio * Decimal("100")),
             "travel_gbp": float(travel),
         },
         "margin_ratio": float(margin_ratio),
