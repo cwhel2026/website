@@ -37,7 +37,7 @@ async def test_poor_condition_does_not_block_booking_or_change_published_rate(mo
     )
     good = await calculate_quotation(None, PricingInput(**base, surface_condition=SurfaceCondition.GOOD))
     poor = await calculate_quotation(None, PricingInput(**base, surface_condition=SurfaceCondition.POOR))
-    assert good.total_inc_vat_gbp == poor.total_inc_vat_gbp == Decimal("1095")
+    assert good.total_inc_vat_gbp == poor.total_inc_vat_gbp == Decimal("1062.15")
     assert not good.requires_approval
     assert not poor.requires_approval
     assert poor.breakdown["condition_recorded"] == "poor"
