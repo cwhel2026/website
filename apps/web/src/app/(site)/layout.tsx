@@ -10,8 +10,9 @@ export default function SiteLayout({ children }: { children: React.ReactNode }) 
     <SiteFrame>
       <BusinessJsonLd />
       <PrelaunchBanner />
+      <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:bg-white focus:p-4 focus:text-black">Skip to content</a>
       <SiteHeader />
-      <main>{children}</main>
+      <main id="main-content" tabIndex={-1}>{children}</main>
       <SiteFooter />
       <StickyQuote />
     </SiteFrame>

@@ -75,3 +75,8 @@ body {
  .portal-legacy input:not([type=checkbox]):not([type=radio]), .portal-legacy select { min-height: 44px; font-size: 16px; }
  .portal-legacy td { overflow-wrap: anywhere; }
 }
+
+/* Public-site navigation targets stay below the sticky header. */
+#services, #savings, #transformations, #how-it-works, #coverage, #main-content { scroll-margin-top: 6rem; }
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+#main-content:focus { outline: none; }

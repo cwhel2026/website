@@ -6,7 +6,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 
 const nav = [
-  { href: "/", label: "Home", match: "exact" as const },
+  { href: "/#savings", label: "Offers & savings", match: "exact" as const },
   { href: "/services", label: "Our services", match: "prefix" as const },
   { href: "/transformations", label: "Transformations", match: "prefix" as const },
   { href: "/how-it-works", label: "How it works", match: "prefix" as const },
@@ -15,7 +15,7 @@ const nav = [
 ];
 
 function isCurrent(pathname: string, href: string, match: "exact" | "prefix") {
-  if (match === "exact") return pathname === "/";
+  if (match === "exact") return pathname === href;
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
@@ -39,7 +39,7 @@ export function SiteHeader() {
           </span>
         </Link>
 
-        <nav className="hidden items-center gap-6 xl:flex" aria-label="Primary">
+        <nav className="hidden items-center gap-5 xl:flex" aria-label="Primary">
           {nav.map((item) => {
             const current = isCurrent(pathname, item.href, item.match);
             return (
@@ -54,13 +54,15 @@ export function SiteHeader() {
             );
           })}
           <Link href="/quote" className="btn-primary px-4 py-2.5 text-sm">
-            Get an instant estimate
+            Get my estimate
           </Link>
         </nav>
 
         <button
+          id="menu-toggle"
           type="button"
           className="inline-flex min-h-11 min-w-11 items-center justify-center border border-white/25 px-3 text-sm font-semibold xl:hidden"
+          onKeyDown={(event) => { if (event.key === "Escape") setOpen(false); }}
           aria-expanded={open}
           aria-controls="mobile-nav"
           onClick={() => setOpen((value) => !value)}
@@ -69,7 +71,7 @@ export function SiteHeader() {
         </button>
       </div>
       {open ? (
-        <nav id="mobile-nav" className="border-t border-white/10 bg-brand-ink px-4 py-2 xl:hidden" aria-label="Mobile">
+        <nav onKeyDown={(event) => { if (event.key === "Escape") { setOpen(false); document.getElementById("menu-toggle")?.focus(); } }} id="mobile-nav" className="border-t border-white/10 bg-brand-ink px-4 py-2 xl:hidden" aria-label="Mobile">
           <ul>
             {nav.map((item) => (
               <li key={item.href} className="border-b border-white/10">
@@ -84,7 +86,7 @@ export function SiteHeader() {
             ))}
             <li className="py-3">
               <Link href="/quote" className="btn-primary w-full" onClick={() => setOpen(false)}>
-                Get an instant estimate
+                Get my estimate
               </Link>
             </li>
           </ul>

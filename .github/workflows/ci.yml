@@ -232,7 +232,9 @@ jobs:
           E2E_EMAIL: e2e-auditor@example.com
           E2E_PASSWORD: ci-only-auditor-password-0123456789
           E2E_EXPECT_ROLE: AUDITOR
-        run: npx playwright test --project=public-quote-mobile --project=authenticated-mobile --project=authenticated-desktop --reporter=list
+        run: |
+          npx playwright test public-site.spec.ts --project=mobile --project=desktop --reporter=list
+          npx playwright test --project=public-quote-mobile --project=authenticated-mobile --project=authenticated-desktop --reporter=list
       - name: Server logs
         if: failure()
         run: grep 'quotations/provisional' /tmp/api.log || true; tail -100 /tmp/api.log; tail -50 /tmp/web.log; tail -30 /tmp/routing.log

@@ -37,7 +37,7 @@ export const SERVICE_CARDS = [
   {
     slug: "commercial-car-parks",
     name: "Car park restoration and line marking",
-    blurb: "Car park surfaces and line marking, scoped to the site. No published price until one is confirmed.",
+    blurb: "Refresh commercial parking areas with surface restoration and clearly planned line marking.",
     href: "/services/commercial-car-parks",
     estimate: "on-request",
   },
@@ -76,7 +76,7 @@ export const HOW_IT_WORKS = [
 export const FAQ_ITEMS = [
   {
     q: "How much does restoration cost?",
-    a: "Tarmac restoration has a published instant estimate. You enter the measurements and see one total. Travel and preparation are included in that total where they apply, and are not listed as separate charges. Block paving, pattern-imprinted concrete, repairs and commercial work are priced only when a rate has been set. We will not guess a figure. A photograph does not add a repair charge on its own. Any repair is agreed with you before it is included. SurfaceCoat is not VAT registered, so the estimate is not shown with VAT added.",
+    a: "Choose your service and enter your measurements for a free estimate. Eligible tarmac and block paving restoration receive an automatic size-based discount, shown alongside your original price and saving. Preparation and travel are included where they apply. Any additional repairs are reviewed and agreed with you before being added. Commercial projects are assessed for the site.",
   },
   {
     q: "How long does the process take?",
@@ -100,7 +100,7 @@ export const FAQ_ITEMS = [
   },
   {
     q: "What surfaces can you restore?",
-    a: "Tarmac, block paving and pattern-imprinted concrete, together with surface repairs where the driveway is suitable. Commercial surfaces, car parks and line marking are quoted for the site. An instant price is available for tarmac restoration. We will say when a surface is not suitable for restoration.",
+    a: "Tarmac, block paving and pattern-imprinted concrete, together with surface repairs where the driveway is suitable. Commercial surfaces, car parks and line marking are quoted for the site. Choose your surface in the estimate form to see the available options. We will tell you if restoration is not suitable.",
   },
 ] as const;
 
