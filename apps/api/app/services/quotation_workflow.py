@@ -10,6 +10,7 @@ from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.service import Service, SurfaceType
+from app.services.repair_allowances import repair_allowance, apply_repair_allowance
 from app.services.vat_settings import vat_position_on
 from app.schemas.quotation import QuotationSectionIn
 from app.services.pricing_engine import PricingInput, QuotationSectionInput, calculate_quotation
@@ -18,11 +19,12 @@ from app.services.pricing_engine import get_active_pricing_profile
 from app.services.territory_lookup import resolve_territory_for_postcode
 
 CUSTOMER_NOTE = (
-    "This estimate is for the work described below. "
-    "We confirm any changes with you before work starts; a site assessment is not required to request a booking."
+    "If you are happy with your estimated price, send us your details and our team will be in touch. "
+    "Any repairs will be assessed and a final price confirmed before booking."
 )
 REPAIRS_NOTE = (
-    "Additional repairs are not included. Any repair work is agreed with you separately before we carry it out."
+    "Repair allowances are provisional. We may ask for photographs of any damage after you enquire, "
+    "so we can agree the final repair price with you."
 )
 PROVISIONAL_DISCLAIMER = CUSTOMER_NOTE
 
@@ -276,6 +278,15 @@ async def price_quotation_inputs(
             travel_estimated=travel_estimated,
         ),
     )
+    # Repair allowance is added only after the area discount is frozen on the
+    # restoration portion. Include its value in the fingerprint so an owner
+    # policy change cannot silently alter the price between preview and submit.
+    allowance = await repair_allowance(db, service.slug, surface_condition)
+    apply_repair_allowance(pricing, surface_condition, allowance)
+    fingerprint = quotation_input_fingerprint({
+        "restoration_fingerprint": fingerprint,
+        "repair_allowance_gbp": str(allowance),
+    })
     return pricing, fingerprint, True, unsupported_reason, territory
 
 
