@@ -70,6 +70,18 @@ async def execute_work(db, task):
         plan['finance_review'] = {"status": "unverified", "reason": "Recorded cash flow is a forecast; bank balance, liabilities and job costs must be reconciled before spend approval.", "evidence": evidence['finance_cashflow']}
         plan['operations_review'] = {"status": "provisional", "capacity": evidence['marketing_capacity'], "condition": "Reserve preparation and coating visits within seven days; confirm weather and travel before booking."}
         plan['audience'] = {"segment": "Domestic tarmac driveway owners within the selected service territory", "basis": "Test hypothesis, not verified audience research", "objective": "OUTCOME_LEADS", "placements": ["facebook", "instagram"], "creative": "Permission-cleared before/after photos of the same driveway, plus a short coating demonstration", "qualification": ["postcode", "surface type", "approximate area", "photographs"], "retargeting": "Requires consent and an eligible populated custom audience; not enabled by this draft"}
+        from app.services.marketing.growth_engine import creative_tests
+        brief = payload['brief'].lower()
+        service_slug = ("block-paving-cleaning-sealing" if "block paving" in brief
+                        else "tarmac-driveway-restoration")
+        area = rows[0]['territory'] if rows else None
+        plan['creative_tests'] = creative_tests(area, service_slug=service_slug) if area else []
+        plan['testing_rules'] = {
+            "readiness": "Real permission-cleared project images and final targeting need owner review",
+            "sample_policy": "No automatic winner without verified comparable CRM conversions and sufficient samples",
+            "north_star": "completed paid jobs with reconciled costs, not cheap clicks",
+            "campaign_status": "local_draft_only",
+        }
         plan['research_status'] = "Database evidence only; no live competitor or audience research performed"
         plan['launch_blockers'] = list(dict.fromkeys(plan.get('launch_blockers', []) + ["Verified bank affordability and job contribution", "Owner approval of final targeting, creative and spend", "Meta permissions, account limits and complete ad set configuration"]))
         campaign = RegionalCampaign(id=uuid5(NAMESPACE_URL, f"surfacecoat:campaign:{task.id}"), name=f"Employee draft — {rows[0]['territory'] if rows else 'territory review required'}"[:200], platform=AdPlatform.META, status=CampaignStatus.DRAFT, simulation_only=True, daily_budget_gbp=Decimal(rows[0]['daily_gbp']) if rows else Decimal(0), monthly_budget_gbp=Decimal(0), headline="Bring your tired tarmac back to black", body_text="SurfaceCoat driveway cleaning and recolouring. Send your postcode and driveway photographs for an assessment.", landing_path="/quote")
