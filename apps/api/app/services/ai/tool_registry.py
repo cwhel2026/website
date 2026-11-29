@@ -188,6 +188,38 @@ OPENAI_TOOL_SPECS.append({"type":"function","function":{"name":"validate_ad_allo
 
 
 async def run_tool(db: AsyncSession, name: str, args: dict | None = None, *, agent_slug=None, execution_context=None) -> dict[str, Any]:
+    if name in {"quotation_profitability", "outstanding_quotation_profitability",
+                "maximum_quotation_discount", "quote_profit_preview"}:
+        from fastapi import HTTPException
+        from sqlalchemy import select
+        from app.config import get_settings
+        from app.models.agents import AgentProfile
+        from app.services.ai.quotation_finance_tools import (
+            saved_quotation, outstanding_quotations,
+            maximum_margin_discount, preview_quote,
+        )
+        settings = get_settings()
+        if (not execution_context or execution_context.get("request_id") is None or
+                execution_context.get("chat_id") not in settings.telegram_alert_chat_ids or
+                agent_slug not in {"personal_assistant", "finance", "marketing"}):
+            return {"error": "Trusted authorised owner Telegram context required"}
+        profile = await db.scalar(select(AgentProfile).where(AgentProfile.slug == agent_slug))
+        if not profile or profile.is_paused or profile.emergency_stop or settings.global_emergency_stop:
+            return {"error": "Employee unavailable"}
+        params = args or {}
+        try:
+            if name == "quotation_profitability":
+                return await saved_quotation(db, params.get("quotation_reference"))
+            if name == "outstanding_quotation_profitability":
+                return await outstanding_quotations(db)
+            if name == "maximum_quotation_discount":
+                target = Decimal(str(params.get("minimum_margin_percent", 50)))
+                return await maximum_margin_discount(db, params.get("quotation_reference"), target)
+            area = Decimal(str(params.get("area_sqm")))
+            return await preview_quote(db, postcode=params.get("postcode"),
+                                       service_slug=params.get("service_slug"), area_sqm=area)
+        except (HTTPException, ValueError, TypeError, InvalidOperation, KeyError):
+            return {"error": "Cannot calculate that price. Provide a verified quote reference or full service, UK postcode and area. Do not invent a price."}
     if name in {"booking_deposit_status", "draft_booking_deposit", "find_customer_bookings", "reserve_booking_visit"}:
         from app.config import get_settings
         from app.models.agents import AgentProfile
@@ -353,3 +385,35 @@ OPENAI_TOOL_SPECS.append({"type": "function", "function": {"name": "find_custome
 
 
 OPENAI_TOOL_SPECS.append({"type": "function", "function": {"name": "reserve_booking_visit", "description": "Only on explicit owner instruction reserve a provisional visit for an existing job. Require exact start and end with Europe/London offset, never infer duration. Does not confirm booking, send messages or verify weather or travel.", "parameters": {"type": "object", "properties": {"job_reference": {"type": "string"}, "start": {"type": "string"}, "end": {"type": "string"}}, "required": ["job_reference", "start", "end"], "additionalProperties": False}}})
+
+# All financial quote tools are owner-only and read-only. Never recalculate a
+# saved customer's already-accepted quotation from newer policy settings.
+OPENAI_TOOL_SPECS.append({"type": "function", "function": {
+    "name": "quotation_profitability",
+    "description": "Retrieve exact existing quotation by reference, with saved original price, customer saving, discounted total, internal material/labour/travel/marketing costs, provisional profit/margin and required review. Never invent amounts.",
+    "parameters": {"type": "object", "properties": {
+        "quotation_reference": {"type": "string"}
+    }, "required": ["quotation_reference"], "additionalProperties": False}
+}})
+OPENAI_TOOL_SPECS.append({"type": "function", "function": {
+    "name": "outstanding_quotation_profitability",
+    "description": "List saved outstanding quotations and their versioned authoritative internal profitability calculations; estimates are not settled revenue.",
+    "parameters": {"type": "object", "properties": {}, "additionalProperties": False}
+}})
+OPENAI_TOOL_SPECS.append({"type": "function", "function": {
+    "name": "maximum_quotation_discount",
+    "description": "Read-only theoretical highest discount on a saved quotation while retaining a target estimated margin. Never alters customer price or approved automatic tier.",
+    "parameters": {"type": "object", "properties": {
+        "quotation_reference": {"type": "string"},
+        "minimum_margin_percent": {"type": "number", "minimum": 0, "maximum": 94}
+    }, "required": ["quotation_reference"], "additionalProperties": False}
+}})
+OPENAI_TOOL_SPECS.append({"type": "function", "function": {
+    "name": "quote_profit_preview",
+    "description": "Ask for exact UK postcode, tarmac or block paving service and area; calculate a live quote with the authoritative backend and internally report saving and provisional profit. Cannot quote using city name alone. Never creates a booking.",
+    "parameters": {"type": "object", "properties": {
+        "postcode": {"type": "string"},
+        "service_slug": {"type": "string", "enum": ["tarmac-driveway-restoration", "block-paving-cleaning-sealing"]},
+        "area_sqm": {"type": "number", "exclusiveMinimum": 0, "maximum": 100000}
+    }, "required": ["postcode", "service_slug", "area_sqm"], "additionalProperties": False}
+}})
