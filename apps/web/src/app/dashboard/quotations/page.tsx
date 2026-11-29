@@ -2,13 +2,14 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { apiGet, apiPatch, apiPost } from "@/lib/api";
+import { apiGet, apiPatch, apiPost, apiPut } from "@/lib/api";
 import { getToken } from "@/lib/auth-client";
 
 type Line = { label: string; amount_gbp?: number };
 type QuoteBreakdown = {
   lines?: Line[];
   volume_discount?: { original_gbp: number; percent: number; saving_gbp: number; final_gbp: number; below_target_margin: boolean };
+  repair_allowance?: { condition_label: string; provisional_gbp: number; revised_gbp?: number; fixed_price_prepared?: boolean; profit_estimates_exclude_repairs?: boolean };
   costs?: {
     materials_gbp?: number; labour_gbp?: number; travel_gbp?: number;
     marketing_gbp?: number; equipment_gbp?: number; consumables_gbp?: number;
@@ -18,6 +19,11 @@ type QuoteBreakdown = {
   };
   estimated_working_days?: number;
   estimated_profit_per_working_day_gbp?: number;
+};
+
+type RepairPolicy = {
+  good_gbp: string; minor_gbp: string; moderate_gbp: string; significant_gbp: string;
+  note: string;
 };
 
 type PhotoReview = {
@@ -57,6 +63,12 @@ export default function QuotationsPage() {
   const [discountInputs, setDiscountInputs] = useState<Record<string, string>>({});
   const [discountReasons, setDiscountReasons] = useState<Record<string, string>>({});
   const [discountSaving, setDiscountSaving] = useState<string | null>(null);
+  const [repairPolicy, setRepairPolicy] = useState<RepairPolicy | null>(null);
+  const [repairPolicySaving, setRepairPolicySaving] = useState(false);
+  const [repairPriceInputs, setRepairPriceInputs] = useState<Record<string, string>>({});
+  const [repairPriceReasons, setRepairPriceReasons] = useState<Record<string, string>>({});
+  const [repairPriceFixed, setRepairPriceFixed] = useState<Record<string, boolean>>({});
+  const [repairPriceSaving, setRepairPriceSaving] = useState<string | null>(null);
 
   function load() {
     const token = getToken();
@@ -64,6 +76,9 @@ export default function QuotationsPage() {
     apiGet<Quotation[]>("/api/v1/quotations", token)
       .then(setQuotes)
       .catch(() => setError("Could not load quotations."));
+    apiGet<RepairPolicy>("/api/v1/repair-allowances", token)
+      .then(setRepairPolicy)
+      .catch(() => setError("Could not load repair allowance settings."));
     apiGet<PhotoReview[]>("/api/v1/quotation-photos/admin/reviews", token)
       .then(setReviews)
       .catch(() => setReviews([]));
@@ -119,6 +134,55 @@ export default function QuotationsPage() {
     } finally { setDiscountSaving(null); }
   }
 
+  async function saveRepairPolicy() {
+    if (!repairPolicy) return;
+    const values = [repairPolicy.good_gbp, repairPolicy.minor_gbp, repairPolicy.moderate_gbp, repairPolicy.significant_gbp];
+    if (values.some(v => v.trim() === "" || !Number.isFinite(Number(v)) || Number(v) < 0 || Number(v) > 100000)) {
+      setError("Enter a valid amount for each condition.");
+      return;
+    }
+    if (!window.confirm("Save new provisional allowances for future quotations? Existing quotations will not change.")) return;
+    setRepairPolicySaving(true);
+    try {
+      const token = getToken();
+      if (!token) throw new Error("Sign in first.");
+      const result = await apiPut<RepairPolicy>("/api/v1/repair-allowances", {
+        good_gbp: repairPolicy.good_gbp,
+        minor_gbp: repairPolicy.minor_gbp,
+        moderate_gbp: repairPolicy.moderate_gbp,
+        significant_gbp: repairPolicy.significant_gbp,
+      }, token);
+      setRepairPolicy(result);
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save repair allowances.");
+    } finally { setRepairPolicySaving(false); }
+  }
+
+  async function reviseQuoteRepair(q: Quotation) {
+    const repair = q.breakdown?.repair_allowance;
+    if (!repair) return;
+    const raw = repairPriceInputs[q.id] ?? String(repair.revised_gbp ?? repair.provisional_gbp);
+    const reason = (repairPriceReasons[q.id] ?? "").trim();
+    const fixed = Boolean(repairPriceFixed[q.id]);
+    if (!Number.isFinite(Number(raw)) || raw.trim() === "" || Number(raw) < 0 || reason.length < 5) {
+      setError("Enter a repair amount and an assessment note of at least five characters."); return;
+    }
+    if (!window.confirm(fixed ? "Prepare this fixed repair price for owner approval? No message will be sent to the customer." : "Save the revised provisional repair price?")) return;
+    setRepairPriceSaving(q.id);
+    try {
+      const token = getToken();
+      if (!token) throw new Error("Sign in first.");
+      await apiPatch("/api/v1/quotations/" + encodeURIComponent(q.id) + "/repair-price",
+        { repair_price_gbp: raw, reason, fixed_price: fixed }, token);
+      setRepairPriceReasons(prev => ({...prev, [q.id]: ""}));
+      setError(null);
+      load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save repair price.");
+    } finally { setRepairPriceSaving(null); }
+  }
+
   async function acceptAndCreate(q: Quotation) {
     if (!window.confirm(`Confirm customer agreed £${Number(q.total_inc_vat_gbp).toFixed(2)} and create job?`)) return;
     try {
@@ -134,7 +198,34 @@ export default function QuotationsPage() {
       <p className="mt-2 text-sm text-slate-600">
         Customer totals, with the internal costing breakdown kept here for audit.
       </p>
-      {error && <p className="mt-4 text-sm text-amber-700">{error}</p>}
+      {error && <p className="mt-4 text-sm text-amber-700" role="alert">{error}</p>}
+      <section className="mt-6 rounded-lg border border-slate-200 bg-white p-4">
+        <h2 className="text-lg font-semibold text-emerald-950">Provisional tarmac repair allowances</h2>
+        <p className="mt-1 text-sm text-slate-600">Applied after restoration volume discounts. You review the damage and agree a final price with each customer.</p>
+        {repairPolicy ? (
+          <div className="mt-4 flex flex-wrap items-end gap-3">
+            {([
+              ["good_gbp", "Good condition"],
+              ["minor_gbp", "Minor damage"],
+              ["moderate_gbp", "Moderate damage"],
+              ["significant_gbp", "Significant damage (from)"],
+            ] as const).map(([key, label]) => (
+              <label key={key} className="block min-w-[130px] text-sm font-medium">{label}
+                <span className="mt-1 flex items-center gap-1">
+                  £ <input type="number" min="0" max="100000" step="0.01"
+                    value={repairPolicy[key]}
+                    onChange={e => setRepairPolicy(p => p ? {...p, [key]: e.target.value} : p)}
+                    className="w-28 rounded border border-slate-300 px-2 py-2" />
+                </span>
+              </label>
+            ))}
+            <button type="button" disabled={repairPolicySaving} onClick={() => void saveRepairPolicy()}
+              className="rounded bg-emerald-900 px-4 py-2 font-semibold text-white disabled:opacity-50">
+              {repairPolicySaving ? "Saving…" : "Save allowances"}
+            </button>
+          </div>
+        ) : <p className="mt-3 text-sm text-slate-500">Loading repair settings…</p>}
+      </section>
       {reviews.length > 0 && (
         <section className="mt-10">
           <h2 className="text-lg font-semibold text-emerald-950">Photograph review</h2>
@@ -187,7 +278,7 @@ export default function QuotationsPage() {
       {quotes.length === 0 ? (
         <p className="mt-8 text-sm text-slate-500">No quotations yet.</p>
       ) : (
-        <table className="mt-8 w-full text-left text-sm">
+        <div className="mt-8 overflow-x-auto"><table className="w-full min-w-[760px] text-left text-sm">
           <thead>
             <tr className="border-b text-slate-500">
               <th className="py-2">Reference</th>
@@ -217,9 +308,39 @@ export default function QuotationsPage() {
                         <div className="mt-2">
                           <p>Original quote: £{Number(q.breakdown.volume_discount.original_gbp).toFixed(2)}</p>
                           <p>Volume saving: £{Number(q.breakdown.volume_discount.saving_gbp).toFixed(2)}</p>
-                          <p>Final quote: £{Number(q.breakdown.volume_discount.final_gbp).toFixed(2)}</p>
+                          <p>Discounted restoration: £{Number(q.breakdown.volume_discount.final_gbp).toFixed(2)}</p>
                         </div>
                       ) : null}
+                      {q.breakdown.repair_allowance && (
+                        <div className="mt-2 border-t border-slate-200 pt-2">
+                          <p className="font-semibold">{q.breakdown.repair_allowance.condition_label}</p>
+                          <p>Original provisional repairs: £{Number(q.breakdown.repair_allowance.provisional_gbp).toFixed(2)}</p>
+                          {q.breakdown.repair_allowance.revised_gbp != null && (
+                            <p>Owner-revised repair price: £{Number(q.breakdown.repair_allowance.revised_gbp).toFixed(2)}{q.breakdown.repair_allowance.fixed_price_prepared ? " · fixed price prepared" : " · provisional"}</p>
+                          )}
+                          <p className="text-amber-700">Repair material and labour costs remain unverified until assessed.</p>
+                          {["provisional", "pending_approval"].includes(q.status) && (
+                            <div className="mt-3 flex flex-wrap items-end gap-2">
+                              <label>Repair price £
+                                <input type="number" step="0.01" min="0" value={repairPriceInputs[q.id] ?? String(q.breakdown.repair_allowance.revised_gbp ?? q.breakdown.repair_allowance.provisional_gbp)}
+                                  onChange={e => setRepairPriceInputs(x => ({...x, [q.id]: e.target.value}))} className="mt-1 block w-28 rounded border px-2 py-2" />
+                              </label>
+                              <label>Assessment note
+                                <input value={repairPriceReasons[q.id] ?? ""} onChange={e => setRepairPriceReasons(x => ({...x, [q.id]: e.target.value}))}
+                                  className="mt-1 block w-48 rounded border px-2 py-2" placeholder="e.g. Reviewed customer photos" />
+                              </label>
+                              <label className="flex items-center gap-1 pb-2">
+                                <input type="checkbox" checked={Boolean(repairPriceFixed[q.id])} onChange={e => setRepairPriceFixed(x => ({...x, [q.id]: e.target.checked}))} />
+                                Fixed price prepared
+                              </label>
+                              <button type="button" disabled={repairPriceSaving !== null} onClick={() => void reviseQuoteRepair(q)}
+                                className="rounded bg-emerald-900 px-3 py-2 text-white disabled:opacity-50">
+                                {repairPriceSaving === q.id ? "Saving…" : "Save repair revision"}
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      )}
                       {q.breakdown.costs ? (
                         <div className="mt-2 grid gap-1 border-t border-slate-200 pt-2">
                           <p>Materials: £{Number(q.breakdown.costs.materials_gbp ?? 0).toFixed(2)}</p>
@@ -282,7 +403,7 @@ export default function QuotationsPage() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
       )}
     </div>
   );

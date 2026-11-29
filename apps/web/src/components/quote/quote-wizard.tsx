@@ -1,15 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { ApiError } from "@/lib/api";
-import { apiDelete, apiGet, apiPost } from "@/lib/api";
+import { apiGet, apiPost } from "@/lib/api";
 import { trackFunnel, getStoredUtm } from "@/lib/analytics";
-import { compressDrivewayPhoto, newPhotoToken, postDrivewayPhoto } from "@/lib/quote-photos";
 
 const STORAGE_KEY = "rmd_quote_draft";
-const STEPS = ["Location", "Surface", "Measurements", "Condition", "Preparation", "Photos", "Quote", "Contact"];
+const STEPS = ["Location", "Surface", "Measurements", "Condition", "Preparation", "Quote", "Contact"];
 
 function publicQuoteError(message: string): string {
   if (message.toLowerCase().includes("not configured")) {
@@ -39,20 +38,8 @@ type QuoteState = {
   address_line2: string;
   consent_marketing: boolean;
   consent_service_messages: boolean;
-  intention: "" | "ready_to_book" | "callback_requested" | "estimate_requested" | "flexible_booking";
+  intention: "" | "ready_to_book" | "callback_requested" | "estimate_requested" | "flexible_booking" | "repair_review_requested";
   callback_preferred_time: string;
-  photoToken: string;
-  photoNote: string;
-};
-
-type LocalPhoto = {
-  id: string;
-  serverId?: string;
-  url: string;
-  progress: number;
-  status: "uploading" | "saved" | "failed";
-  blob?: Blob;
-  file?: File;
 };
 
 type PackageItem = { title: string; detail: string };
@@ -63,6 +50,9 @@ type ProvisionalQuotation = {
   original_total_gbp?: string | number | null;
   discount_percent?: string | number;
   discount_saving_gbp?: string | number;
+  restoration_discounted_gbp?: string | number | null;
+  repair_allowance_gbp?: string | number;
+  repair_condition_label?: string | null;
   vat_applied: boolean;
   travel_estimated?: boolean;
   customer_note: string;
@@ -83,6 +73,9 @@ type SavedQuotation = {
   original_total_gbp?: string | number | null;
   discount_percent?: string | number;
   discount_saving_gbp?: string | number;
+  restoration_discounted_gbp?: string | number | null;
+  repair_allowance_gbp?: string | number;
+  repair_condition_label?: string | null;
   vat_applied: boolean;
   travel_estimated?: boolean;
   intention: string;
@@ -93,8 +86,6 @@ type SavedQuotation = {
   next_step_items?: string[];
   confirmation_heading?: string;
   suggested_windows: SuggestedWindow[];
-  photo_later_path?: string;
-  photos_attached?: boolean;
 };
 
 const SURFACE_TYPES = [
@@ -109,7 +100,7 @@ function surfaceService(surface: string): string {
   return ({tarmac:"tarmac-driveway-restoration",block_paving:"block-paving-cleaning-sealing",imprinted_concrete:"imprinted-concrete-restoration"} as Record<string,string>)[surface] ?? "";
 }
 const CONDITION_LABELS: Record<string,string[]> = {
-  tarmac:["Good: light fading","Fair: visible fading or wear","Poor: cracks, moss or oil stains","Heavily degraded: loose or crumbling tarmac"],
+  tarmac:["Good condition: faded tarmac without noticeable damage","Minor damage: a few small cracks or imperfections","Moderate damage: several cracks, small potholes or deterioration","Significant damage: large cracks, potholes or damaged sections"],
   block_paving:["Good: light dirt","Fair: weeds or missing joint sand","Poor: heavy weeds, stains or uneven blocks","Heavily degraded: widespread movement or damage"],
   imprinted_concrete:["Good: light fading","Fair: worn or dull sealer","Poor: peeling sealer, stains or cracks","Heavily degraded: extensive surface damage"],
 };
@@ -128,7 +119,7 @@ function defaultState(postcode = ""): QuoteState {
     territoryName: "",
     service_slug: "tarmac-driveway-restoration",
     surface_type: "tarmac",
-    surface_condition: "fair",
+    surface_condition: "good",
     sections: [{ label: "Main driveway", length_m: "", width_m: "", area_sqm: "" }],
     requires_washing: true,
     customer_washed_already: false,
@@ -142,8 +133,6 @@ function defaultState(postcode = ""): QuoteState {
     consent_service_messages: true,
     intention: "",
     callback_preferred_time: "",
-    photoToken: "",
-    photoNote: "",
   };
 }
 
@@ -159,10 +148,6 @@ export function QuoteWizard() {
   const [provisional, setProvisional] = useState<ProvisionalQuotation | null>(null);
   const [saved, setSaved] = useState<SavedQuotation | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [photos, setPhotos] = useState<LocalPhoto[]>([]);
-  const photosRef = useRef<LocalPhoto[]>([]);
-  const uploadStops = useRef<Map<string, () => void>>(new Map());
-  photosRef.current = photos;
 
   const pricingInputKey = useMemo(
     () =>
@@ -340,8 +325,6 @@ export function QuoteWizard() {
       idempotency_key: idempotencyKey,
       source: utm.source ?? "website",
       campaign: utm.campaign ?? null,
-      photo_token: state.photoToken || null,
-      photo_note: state.photoNote.trim() || null,
     };
     try {
       const data = await apiPost<SavedQuotation>("/api/v1/quotations/submit", payload);
@@ -358,11 +341,12 @@ export function QuoteWizard() {
   function next() {
     void trackFunnel("quote_step", step);
     if (step === 1 && !surfaceService(state.surface_type)) return;
-    if (step === 4 && totalSqm <= 0) {
+    if (step === 2 && totalSqm <= 0) {
       setError("Enter at least one measurement section before continuing.");
       return;
     }
-    if (step === 6 && !provisional) void calculateProvisional();
+    if (step === 4) void showEstimate();
+    else if (step === 5 && !provisional) void calculateProvisional();
     else setStep((s) => Math.min(s + 1, STEPS.length - 1));
   }
 
@@ -373,124 +357,13 @@ export function QuoteWizard() {
   function chooseAction(intention: QuoteState["intention"]) {
     patch({ intention });
     setError(null);
-    setStep(7);
+    setStep(6);
   }
 
   async function showEstimate() {
     setError(null);
-    setStep(6);
+    setStep(5);
     await calculateProvisional();
-  }
-
-  function updatePhoto(localId: string, patchPhoto: Partial<LocalPhoto>) {
-    setPhotos((current) => current.map((photo) => (photo.id === localId ? { ...photo, ...patchPhoto } : photo)));
-  }
-
-  async function sendPhoto(localId: string, token: string, blob: Blob | undefined, replaceServerId?: string) {
-    if (!blob) {
-      const file = photosRef.current.find((item) => item.id === localId)?.file;
-      if (!file) {
-        updatePhoto(localId, { status: "failed", progress: 0 });
-        return;
-      }
-      try {
-        blob = await compressDrivewayPhoto(file);
-        updatePhoto(localId, { blob, file: undefined, url: URL.createObjectURL(blob) });
-      } catch {
-        updatePhoto(localId, { status: "failed", progress: 0 });
-        return;
-      }
-    }
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      updatePhoto(localId, { status: "uploading" });
-      const upload = postDrivewayPhoto({
-        blob,
-        token,
-        note: state.photoNote.trim() || undefined,
-        replaceId: replaceServerId,
-        onProgress: (progress) => updatePhoto(localId, { progress }),
-      });
-      uploadStops.current.set(localId, upload.abort);
-      try {
-        const serverId = await upload.promise;
-        uploadStops.current.delete(localId);
-        updatePhoto(localId, { status: "saved", progress: 100, serverId, blob: undefined });
-        return;
-      } catch (err) {
-        uploadStops.current.delete(localId);
-        const aborted = err instanceof Error && err.message === "aborted";
-        if (aborted) return;
-        const status = (err as { status?: number }).status;
-        if (status && status < 500) {
-          updatePhoto(localId, { status: "failed", progress: 0 });
-          return;
-        }
-        if (attempt < 2) {
-          await new Promise((resolve) => setTimeout(resolve, 400 * (attempt + 1)));
-          continue;
-        }
-        updatePhoto(localId, { status: "failed", progress: 0, blob });
-      }
-    }
-  }
-
-  async function uploadFiles(fileList: FileList | null, replaceLocalId?: string) {
-    if (!fileList || fileList.length === 0) return;
-    const token = state.photoToken || newPhotoToken();
-    if (!state.photoToken) patch({ photoToken: token });
-    const replacing = photosRef.current.find((photo) => photo.id === replaceLocalId);
-    if (replacing) {
-      uploadStops.current.get(replacing.id)?.();
-      URL.revokeObjectURL(replacing.url);
-      setPhotos((current) => current.filter((photo) => photo.id !== replacing.id));
-    }
-    let replaceServerId = replacing?.serverId;
-    for (const file of Array.from(fileList)) {
-      const localId = crypto.randomUUID();
-      let blob: Blob | undefined;
-      let url = "";
-      try {
-        blob = await compressDrivewayPhoto(file);
-        url = URL.createObjectURL(blob);
-      } catch {
-        url = "";
-      }
-      const item: LocalPhoto = {
-        id: localId,
-        url,
-        progress: 0,
-        status: blob ? "uploading" : "failed",
-        blob,
-        file: blob ? undefined : file,
-      };
-      setPhotos((current) => [...current, item]);
-      if (blob) void sendPhoto(localId, token, blob, replaceServerId);
-      replaceServerId = undefined;
-    }
-  }
-
-  async function retryPhoto(localId: string) {
-    const token = state.photoToken || newPhotoToken();
-    if (!state.photoToken) patch({ photoToken: token });
-    const photo = photosRef.current.find((item) => item.id === localId);
-    if (!photo) return;
-    updatePhoto(localId, { status: "uploading", progress: 0 });
-    await sendPhoto(localId, token, photo.blob, photo.serverId);
-  }
-
-  async function removePhoto(localId: string) {
-    const photo = photosRef.current.find((item) => item.id === localId);
-    if (!photo) return;
-    uploadStops.current.get(localId)?.();
-    if (photo.url) URL.revokeObjectURL(photo.url);
-    setPhotos((current) => current.filter((item) => item.id !== localId));
-    if (photo.serverId && state.photoToken) {
-      try {
-        await apiDelete(`/api/v1/quotation-photos/${state.photoToken}/${photo.serverId}`);
-      } catch {
-        /* The preview is already gone. The secure link can remove it later. */
-      }
-    }
   }
 
   return (
@@ -499,7 +372,7 @@ export function QuoteWizard() {
         <p className="section-eyebrow">Instant estimate</p>
         <h1 className="mt-2 font-display text-3xl font-medium text-brand-ink md:text-4xl">Your instant estimate</h1>
         <p className="mt-3 max-w-xl text-sm leading-relaxed text-brand-ink/70">
-          One total for your selected restoration. Photographs can upload while you continue. A price is never held for image analysis.
+          Get an instant provisional price. If repairs are needed, we'll confirm the final price with you before booking.
         </p>
 
         <div className="mt-6" aria-label="Progress">
@@ -512,7 +385,7 @@ export function QuoteWizard() {
           <div className="mt-2 h-1 bg-brand-line" aria-hidden>
             <div className="h-full bg-brand-gold" style={{ width: `${((step + 1) / STEPS.length) * 100}%` }} />
           </div>
-          <ol className="mt-3 hidden grid-cols-8 gap-2 sm:grid">
+          <ol className="mt-3 hidden grid-cols-7 gap-2 sm:grid">
             {STEPS.map((label, i) => (
               <li
                 key={label}
@@ -527,9 +400,6 @@ export function QuoteWizard() {
         </div>
 
         <div className="mt-6 border border-brand-line bg-white p-5 md:p-10">
-          {step !== 5 && photos.some((photo) => photo.status !== "saved") && (
-            <PhotoUploadStatus photos={photos} onRetry={(photoId) => void retryPhoto(photoId)} />
-          )}
           {step === 0 && (
             <StepLocation
               state={state}
@@ -546,19 +416,6 @@ export function QuoteWizard() {
           {step === 3 && <StepCondition state={state} patch={patch} />}
           {step === 4 && <StepPrep state={state} patch={patch} />}
           {step === 5 && (
-            <StepPhotos
-              note={state.photoNote}
-              photos={photos}
-              error={error}
-              onNote={(photoNote) => patch({ photoNote })}
-              onUpload={(files, replaceId) => void uploadFiles(files, replaceId)}
-              onRemove={(photoId) => void removePhoto(photoId)}
-              onRetry={(photoId) => void retryPhoto(photoId)}
-              onSkip={() => void showEstimate()}
-              onEstimate={() => void showEstimate()}
-            />
-          )}
-          {step === 6 && (
             <StepQuote
               result={provisional}
               loading={loading}
@@ -567,7 +424,7 @@ export function QuoteWizard() {
               onChoose={chooseAction}
             />
           )}
-          {step === 7 && (
+          {step === 6 && (
             <StepContact
               state={state}
               patch={patch}
@@ -589,14 +446,14 @@ export function QuoteWizard() {
                 Back
               </button>
             )}
-            {step < 7 && step !== 5 && !(step === 6 && provisional) && !saved && (
+            {step < 6 && !(step === 5 && provisional) && !saved && (
               <button
                 type="button"
                 onClick={next}
                 disabled={step === 0 && !state.postcode.trim()}
                 className="btn-primary"
               >
-                {step === 6 ? "Calculate estimate" : "Continue"}
+                {step === 5 ? "Calculate estimate" : "Continue"}
               </button>
             )}
           </div>
@@ -657,7 +514,7 @@ function StepSurface({state, patch}: {state: QuoteState; patch: (p: Partial<Quot
     <h2 className="font-display text-xl font-semibold">Choose your surface</h2>
     <div className="mt-6 grid gap-3 sm:grid-cols-2">
       {SURFACE_TYPES.map(s => <button key={s.value} type="button" aria-pressed={state.surface_type === s.value}
-        onClick={() => patch({surface_type:s.value, service_slug: surfaceService(s.value), surface_condition:"fair", visible_damage:"", requires_washing:true, customer_washed_already:false})}
+        onClick={() => patch({surface_type:s.value, service_slug: surfaceService(s.value), surface_condition:"good", visible_damage:"", requires_washing:true, customer_washed_already:false})}
         className={`min-h-12 border p-4 text-left transition ${state.surface_type === s.value ? "border-brand-ink bg-brand-paper" : "border-brand-line"}`}>
         <span className="font-semibold">{s.label}</span><span className="mt-1 block text-xs text-asphalt/65">{s.hint}</span>
       </button>)}
@@ -833,183 +690,6 @@ function StepPrep({
   );
 }
 
-function photoStatusLabel(photo: LocalPhoto): string {
-  if (photo.status === "saved") return "Saved";
-  if (photo.status === "failed") return "Upload paused";
-  if (photo.progress > 0) return `Uploading ${photo.progress}%`;
-  return "Preparing";
-}
-
-function PhotoUploadStatus({ photos, onRetry }: { photos: LocalPhoto[]; onRetry: (photoId: string) => void }) {
-  const pending = photos.filter((photo) => photo.status !== "saved");
-  if (pending.length === 0) return null;
-  return (
-    <div className="mb-6 rounded-md border border-brand-gold/60 px-3 py-3 text-sm text-brand-ink">
-      <p>Photographs are still uploading. Your estimate does not wait for them.</p>
-      <ul className="mt-2 space-y-2">
-        {pending.map((photo) => (
-          <li key={photo.id}>
-            <p>{photoStatusLabel(photo)}</p>
-            {photo.status === "failed" && (
-              <button type="button" className="underline" onClick={() => onRetry(photo.id)}>
-                Retry upload
-              </button>
-            )}
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
-function StepPhotos({
-  note,
-  photos,
-  error,
-  onNote,
-  onUpload,
-  onRemove,
-  onRetry,
-  onSkip,
-  onEstimate,
-}: {
-  note: string;
-  photos: LocalPhoto[];
-  error: string | null;
-  onNote: (value: string) => void;
-  onUpload: (files: FileList | null, replaceId?: string) => void;
-  onRemove: (photoId: string) => void;
-  onRetry: (photoId: string) => void;
-  onSkip: () => void;
-  onEstimate: () => void;
-}) {
-  const [open, setOpen] = useState(photos.length > 0);
-  const replaceRef = useRef<string | null>(null);
-  return (
-    <div className="text-brand-ink">
-      <h2 className="font-display text-xl font-semibold">Photographs</h2>
-      <p className="mt-3 text-sm leading-relaxed text-brand-ink/80">
-        If you have any cracks or areas that may need repairing, please include a close-up photograph. Minor wear
-        around edges is perfectly normal.
-      </p>
-      <div className="mt-6 flex flex-col gap-3">
-        <button
-          type="button"
-          className="w-full rounded-md border border-brand-ink bg-white px-6 py-4 text-base font-semibold"
-          onClick={() => setOpen(true)}
-        >
-          Upload driveway photos
-        </button>
-        <button
-          type="button"
-          className="w-full rounded-md bg-brand-gold px-6 py-4 text-base font-semibold text-brand-ink"
-          onClick={onSkip}
-        >
-          I just want an estimate
-        </button>
-      </div>
-      {open && (
-        <div className="mt-6">
-          <p className="text-sm text-brand-ink/75">You can see your estimate while photographs upload.</p>
-          <div className="mt-3 flex flex-col gap-3 sm:flex-row">
-            <label className="w-full rounded-md border border-brand-ink px-4 py-3 text-center text-sm font-semibold">
-              Take a photo
-              <input
-                type="file"
-                accept="image/*"
-                capture="environment"
-                className="sr-only"
-                data-testid="camera-input"
-                onChange={(event) => {
-                  onUpload(event.target.files);
-                  event.target.value = "";
-                }}
-              />
-            </label>
-            <label className="w-full rounded-md border border-brand-ink px-4 py-3 text-center text-sm font-semibold">
-              Choose from gallery
-              <input
-                type="file"
-                accept="image/*"
-                multiple
-                className="sr-only"
-                data-testid="gallery-input"
-                onChange={(event) => {
-                  const replacing = replaceRef.current ?? undefined;
-                  replaceRef.current = null;
-                  onUpload(event.target.files, replacing);
-                  event.target.value = "";
-                }}
-              />
-            </label>
-          </div>
-          {photos.length > 0 && (
-            <ul className="mt-4 grid grid-cols-2 gap-3">
-              {photos.map((photo) => (
-                <li key={photo.id} className="rounded-md border border-stone-line p-2">
-                  {photo.url ? (
-                    <img src={photo.url} alt="Driveway photograph" className="h-28 w-full rounded object-cover" />
-                  ) : (
-                    <div className="flex h-28 items-center justify-center text-xs text-brand-ink/60">Preparing</div>
-                  )}
-                  <div
-                    className="mt-2 h-1.5 overflow-hidden rounded bg-stone-line"
-                    role="progressbar"
-                    aria-valuemin={0}
-                    aria-valuemax={100}
-                    aria-valuenow={photo.progress}
-                    aria-label={photoStatusLabel(photo)}
-                  >
-                    <div className="h-full bg-brand-gold" style={{ width: `${photo.status === "saved" ? 100 : photo.progress}%` }} />
-                  </div>
-                  <p className="mt-1 text-xs">{photoStatusLabel(photo)}</p>
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    <button type="button" className="text-sm underline" onClick={() => onRemove(photo.id)}>
-                      Remove photograph
-                    </button>
-                    <button
-                      type="button"
-                      className="text-sm underline"
-                      onClick={() => {
-                        replaceRef.current = photo.id;
-                        document.querySelector<HTMLInputElement>("[data-testid=gallery-input]")?.click();
-                      }}
-                    >
-                      Replace photograph
-                    </button>
-                    {photo.status === "failed" && (
-                      <button type="button" className="text-sm underline" onClick={() => onRetry(photo.id)}>
-                        Retry upload
-                      </button>
-                    )}
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-          <label className="mt-4 block text-sm font-medium">
-            Notes (optional)
-            <textarea
-              value={note}
-              onChange={(event) => onNote(event.target.value)}
-              rows={3}
-              className="mt-1 w-full rounded-md border border-stone-line px-4 py-3"
-            />
-          </label>
-          <button
-            type="button"
-            className="mt-4 w-full rounded-md bg-brand-gold px-6 py-4 text-base font-semibold text-brand-ink"
-            onClick={onEstimate}
-          >
-            See my estimate
-          </button>
-        </div>
-      )}
-      {error && <p className="mt-4 text-sm text-red-700">{error}</p>}
-    </div>
-  );
-}
-
 function StepQuote({
   result,
   loading,
@@ -1046,20 +726,30 @@ function QuoteResultCard({
 }) {
   return (
     <div className="text-center text-brand-ink">
-      <p className="text-sm tracking-wide text-brand-ink/70">Your estimated price</p>
-      {Number(result.discount_percent ?? 0) > 0 && (
-        <div className="mt-4" aria-label="Volume discount">
-          <p className="text-lg text-brand-ink/60 line-through">£{Number(result.original_total_gbp).toFixed(2)}</p>
-          <p className="mt-2 text-sm font-semibold text-restore-dark">{Number(result.discount_percent)}% larger-area discount · Save £{Number(result.discount_saving_gbp).toFixed(2)}</p>
-          <p className="mt-2 text-sm text-brand-ink/75">Your larger surface area qualifies for our volume discount.</p>
-        </div>
-      )}
+      <p className="text-sm tracking-wide text-brand-ink/70">Your estimated quotation</p>
+
       <p className="mt-2 font-display text-4xl font-semibold">
         £{Number(result.total_gbp).toFixed(2)}
         {result.vat_applied ? (
           <span className="text-base font-normal text-brand-ink/60"> including VAT</span>
         ) : null}
       </p>
+      <dl className="mx-auto mt-5 max-w-md space-y-2 rounded-md border border-brand-line bg-white p-4 text-left text-sm">
+        <div className="flex justify-between gap-2"><dt>Original restoration price</dt><dd className="font-semibold">£{Number(result.original_total_gbp ?? result.total_gbp).toFixed(2)}</dd></div>
+        <div className="flex justify-between gap-2"><dt>Surface area discount ({Number(result.discount_percent ?? 0)}%)</dt><dd className="font-semibold text-restore-dark">−£{Number(result.discount_saving_gbp ?? 0).toFixed(2)}</dd></div>
+        <div className="flex justify-between gap-2"><dt>Discounted restoration price</dt><dd className="font-semibold">£{Number(result.restoration_discounted_gbp ?? result.total_gbp).toFixed(2)}</dd></div>
+        {result.repair_condition_label && (
+          <div className="flex justify-between gap-2"><dt>Provisional repair allowance{result.repair_allowance_gbp && Number(result.repair_allowance_gbp) > 0 ? " (subject to assessment)" : ""}</dt><dd className="font-semibold">£{Number(result.repair_allowance_gbp ?? 0).toFixed(2)}</dd></div>
+        )}
+        <div className="flex justify-between gap-2 border-t border-brand-line pt-2 font-semibold"><dt>Total estimated quotation</dt><dd>£{Number(result.total_gbp).toFixed(2)}</dd></div>
+      </dl>
+      {Number(result.repair_allowance_gbp ?? 0) > 0 && (
+        <p className="mx-auto mt-4 max-w-md rounded-md bg-brand-paper p-4 text-left text-sm leading-relaxed">
+          <strong>Happy with your estimated quotation?</strong> Simply send us your details and a member of our team will be in touch.
+          We’ll discuss any necessary repairs and may request a few photographs of your driveway to assess the damage and
+          confirm your final price before arranging your booking. All repair costs are provisional until assessed.
+        </p>
+      )}
       <div className="mx-auto mt-6 h-1 w-16 rounded-full bg-brand-gold" />
       <ul className="mx-auto mt-6 max-w-md space-y-3 text-left text-sm">
         {result.included.map((item) => (
@@ -1080,12 +770,19 @@ function QuoteResultCard({
       {result.requires_review && (
         <div className="mx-auto mt-6 max-w-md rounded-md border border-amber-500 bg-amber-50 p-4 text-left text-sm text-amber-950">
           <p className="font-semibold">Quotation review</p>
-          <p className="mt-1">Your estimate is for the selected restoration. Any additional repairs will be agreed separately. No site assessment is required to request a booking.</p>
+          <p className="mt-1">Any proposed repair allowance must be reviewed before we confirm a fixed quotation or booking.</p>
         </div>
       )}
       <p className="mx-auto mt-6 max-w-md text-sm leading-relaxed text-brand-ink/75">{result.repairs_note}</p>
       <p className="mx-auto mt-3 max-w-md text-sm leading-relaxed text-brand-ink/75">{result.customer_note}</p>
       <div className="mx-auto mt-8 flex max-w-md flex-col gap-3 text-left">
+        {Number(result.repair_allowance_gbp ?? 0) > 0 ? (
+          <>
+            <button type="button" onClick={() => onChoose("repair_review_requested")} className="w-full rounded-md bg-brand-gold px-6 py-4 text-base font-semibold text-brand-ink hover:brightness-95">Request my quotation</button>
+            <button type="button" onClick={() => onChoose("callback_requested")} className="w-full rounded-md border border-brand-ink bg-white px-6 py-4 text-base font-semibold text-brand-ink">Request a callback</button>
+          </>
+        ) : (
+          <>
         <button
           type="button"
           onClick={() => onChoose("ready_to_book")}
@@ -1114,6 +811,8 @@ function QuoteResultCard({
         >
           Email me my estimate
         </button>
+          </>
+        )}
       </div>
     </div>
   );
@@ -1136,7 +835,7 @@ function StepContact({
   error: string | null;
   onSubmit: () => void;
 }) {
-  const needsPhone = state.intention === "ready_to_book" || state.intention === "callback_requested" || state.intention === "flexible_booking";
+  const needsPhone = ["ready_to_book", "callback_requested", "flexible_booking", "repair_review_requested"].includes(state.intention);
   const phoneDigits = state.phone.replace(/\D/g, "");
   const formValid =
     provisional &&
@@ -1151,7 +850,7 @@ function StepContact({
       saved.next_step_items && saved.next_step_items.length > 0
         ? saved.next_step_items
         : [
-            "We review your details and photographs.",
+            "Our team reviews your enquiry and may request photographs of any damage.",
             "We contact you to agree a visit.",
             "Nothing is booked until we confirm it with you.",
           ];
@@ -1190,27 +889,22 @@ function StepContact({
           ))}
         </ol>
         <p className="mt-6 text-sm text-brand-ink/75">
-          This is a booking request. Your visit is not booked until we agree it with you.
+          {state.intention === "repair_review_requested"
+            ? "This is an estimated quotation request, not a confirmed booking. We'll agree your final price before arranging any visit."
+            : "This is a booking request. Your visit is not booked until we agree it with you."}
         </p>
-        {saved.photo_later_path ? (
-          <p className="mt-4 text-sm">
-            <a href={saved.photo_later_path} className="font-semibold text-brand-ink underline decoration-brand-gold underline-offset-4">
-              Add photographs later
-            </a>
-          </p>
-        ) : null}
       </div>
     );
   }
 
   const title =
-    state.intention === "ready_to_book"
+    state.intention === "repair_review_requested" ? "Request your quotation" : state.intention === "ready_to_book"
       ? "Send a booking request"
       : state.intention === "callback_requested"
         ? "Request a callback"
         : state.intention === "flexible_booking" ? "Request a discounted price" : "Email me my estimate";
   const submitLabel =
-    state.intention === "ready_to_book"
+    state.intention === "repair_review_requested" ? "Request my quotation" : state.intention === "ready_to_book"
       ? "Book me in ASAP"
       : state.intention === "callback_requested"
         ? "Request my callback"
@@ -1222,6 +916,9 @@ function StepContact({
       <p className="mt-3 rounded-md bg-stone-wash px-3 py-2 text-sm text-brand-ink/80">
         {[state.address_line1, state.town, state.postcode].filter(Boolean).join(", ") || state.postcode}
       </p>
+      {state.intention === "repair_review_requested" && (
+        <p className="mt-4 rounded-md border border-brand-gold bg-brand-paper p-4 text-sm">Our team will review your enquiry, discuss any repairs and may ask for photographs to confirm your final price. No booking or fixed price is confirmed yet.</p>
+      )}
       <div className="mt-6 grid gap-4">
         <label className="text-sm font-medium">
           Your name
