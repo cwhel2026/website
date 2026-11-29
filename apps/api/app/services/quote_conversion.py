@@ -28,10 +28,12 @@ READY_TO_BOOK = "ready_to_book"
 CALLBACK_REQUESTED = "callback_requested"
 ESTIMATE_REQUESTED = "estimate_requested"
 FLEXIBLE_BOOKING = "flexible_booking"
-INTENTIONS = {READY_TO_BOOK, CALLBACK_REQUESTED, ESTIMATE_REQUESTED, FLEXIBLE_BOOKING}
+REPAIR_REVIEW_REQUESTED = "repair_review_requested"
+INTENTIONS = {READY_TO_BOOK, CALLBACK_REQUESTED, ESTIMATE_REQUESTED, FLEXIBLE_BOOKING, REPAIR_REVIEW_REQUESTED}
 
 INTENTION_LABELS = {
     FLEXIBLE_BOOKING: "Flexible booking discount request",
+    REPAIR_REVIEW_REQUESTED: "Repair quotation assessment requested",
     READY_TO_BOOK: "Booking request",
     CALLBACK_REQUESTED: "Callback requested",
     ESTIMATE_REQUESTED: "Estimate requested",
@@ -39,6 +41,7 @@ INTENTION_LABELS = {
 
 FOLLOW_UP_TITLES = {
     FLEXIBLE_BOOKING: "Contact customer to agree discounted price and area-matched dates",
+    REPAIR_REVIEW_REQUESTED: "Contact customer, request repair photos if needed, confirm fixed quotation",
     READY_TO_BOOK: "Contact customer to agree a restoration visit",
     CALLBACK_REQUESTED: "Return the customer's callback request",
     ESTIMATE_REQUESTED: "Follow up the saved estimate",
@@ -53,7 +56,7 @@ CALLBACK_SUPPORTING = "We've received your callback request and will be in touch
 ESTIMATE_SUPPORTING = "We've received your estimate request and saved your details."
 
 BOOKING_STEPS = [
-    "We review your details and photographs.",
+    "We review the details you provided.",
     "We contact you to agree a visit.",
     "Nothing is booked until we confirm it with you.",
 ]
@@ -67,7 +70,12 @@ def apply_customer_intention(enquiry: Enquiry, body) -> None:
     enquiry.utm_source = getattr(body, "source", None) or enquiry.utm_source
     enquiry.utm_medium = getattr(body, "utm_medium", None) or enquiry.utm_medium
     enquiry.utm_campaign = getattr(body, "campaign", None) or enquiry.utm_campaign
-    if intention in {READY_TO_BOOK, FLEXIBLE_BOOKING}:
+    if intention == REPAIR_REVIEW_REQUESTED:
+        enquiry.priority = "high"
+        enquiry.stage = PipelineStage.AWAITING_INFORMATION
+        enquiry.callback_status = "open"
+        enquiry.callback_phone = getattr(body, "phone", None)
+    elif intention in {READY_TO_BOOK, FLEXIBLE_BOOKING}:
         enquiry.priority = "high"
         enquiry.stage = PipelineStage.BOOKING_PENDING
         enquiry.callback_status = "not_applicable"
@@ -93,6 +101,8 @@ def customer_next_steps(
     repair_review: bool = False,
 ) -> str:
     del windows, photos_attached, repair_review
+    if enquiry.intention == REPAIR_REVIEW_REQUESTED:
+        return "Thank you for your enquiry. If you are happy with your estimated price, our team will contact you to discuss any repairs and may request photographs. We will confirm your final quotation before arranging a booking."
     if enquiry.intention == FLEXIBLE_BOOKING:
         return "We have received your flexible booking request. Our team will contact you to agree your discounted price and dates when we are working in your area."
     if enquiry.intention == READY_TO_BOOK:
@@ -108,19 +118,25 @@ def customer_next_steps(
 
 
 def confirmation_steps(enquiry: Enquiry) -> list[str]:
+    if enquiry.intention == REPAIR_REVIEW_REQUESTED:
+        return [
+            "We review your enquiry and contact you personally.",
+            "We may request photographs to assess any damage.",
+            "We agree your final repair price before arranging a booking.",
+        ]
     if enquiry.intention == FLEXIBLE_BOOKING:
         return ["We check dates when we are working in your area.", "We contact you to agree your discounted price and dates.", "Nothing is booked until we confirm it with you."]
     if enquiry.intention == CALLBACK_REQUESTED:
         return [
             "We call you at the time you asked for.",
             "We agree any visit with you on that call.",
-            "You can add photographs now or later.",
+            "We may ask for photographs if needed.",
         ]
     if enquiry.intention == ESTIMATE_REQUESTED:
         return [
             "Your estimate is saved against this reference.",
             "We will contact you if we need anything further.",
-            "You can add photographs now or later.",
+            "We may ask for photographs if needed.",
         ]
     return BOOKING_STEPS
 
@@ -246,6 +262,24 @@ async def build_owner_alert(
     )
     area = f"{quotation.total_area_sqm} m²" if quotation else "unknown"
     total = f"£{quotation.total_inc_vat_gbp}" if quotation else "unknown"
+    repair_details = ""
+    if quotation:
+        calc = await db.scalar(select(QuotationCalculation)
+                               .where(QuotationCalculation.quotation_id == quotation.id)
+                               .order_by(QuotationCalculation.version.desc()).limit(1))
+        if calc:
+            breakdown = json.loads(calc.breakdown_json)
+            discount = breakdown.get("volume_discount") or {}
+            repair = breakdown.get("repair_allowance") or {}
+            if repair.get("provisional_gbp", 0):
+                repair_details = (
+                    f"Condition: {repair.get('condition_label', 'Damage declared')}\\n"
+                    f"Original restoration: £{discount.get('original_gbp', 'unknown')}\\n"
+                    f"Area discount: {discount.get('percent', 0)}% (save £{discount.get('saving_gbp', 0)})\\n"
+                    f"Discounted restoration: £{discount.get('final_gbp', 'unknown')}\\n"
+                    f"Provisional repairs: £{repair.get('provisional_gbp', 0)}\\n"
+                    "Owner action: discuss damage and confirm final price before any booking.\\n"
+                )
     sections = []
     if quotation:
         rows = (
@@ -258,7 +292,7 @@ async def build_owner_alert(
                 sections.append(f"{row.label}: {row.area_sqm} m²")
     measures = "; ".join(sections) or area
     photos_attached, photo_count = await _photo_status(db, quotation.id) if quotation else (False, 0)
-    photo_line = f"{photo_count} attached" if photos_attached else "none yet — customer can add later"
+    photo_line = f"{photo_count} attached" if photos_attached else "none yet — request during follow-up if needed"
     test_line = "TEST RECORD — exclude from revenue and marketing.\n" if enquiry.is_test else ""
     callback_line = ""
     if enquiry.intention == CALLBACK_REQUESTED and enquiry.callback_preferred_time:
@@ -274,6 +308,7 @@ async def build_owner_alert(
         f"Surface: {surface}\n"
         f"Measurements: {measures}\n"
         f"Estimated value: {total}\n"
+        f"{repair_details}"
         f"Photographs: {photo_line}\n"
         f"{callback_line}"
         "This is a booking request. No appointment is reserved.\n"
@@ -454,7 +489,7 @@ def validate_conversion_request(body) -> None:
         raise HTTPException(status_code=400, detail="Please enter the property address.")
     phone = (body.phone or "").strip()
     digits = "".join(ch for ch in phone if ch.isdigit())
-    if intention in {READY_TO_BOOK, CALLBACK_REQUESTED, FLEXIBLE_BOOKING} and len(digits) < 8:
+    if intention in {READY_TO_BOOK, CALLBACK_REQUESTED, FLEXIBLE_BOOKING, REPAIR_REVIEW_REQUESTED} and len(digits) < 8:
         raise HTTPException(status_code=400, detail="Please enter a telephone number.")
     preferred = (getattr(body, "callback_preferred_time", None) or "").strip()
     if intention == CALLBACK_REQUESTED and len(preferred) < 2:
