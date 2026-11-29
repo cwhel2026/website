@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+import json
 from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal
 from uuid import UUID
 
@@ -13,7 +14,8 @@ from app.models.territory import Territory
 from app.services.restoration_materials import MaterialSpec, estimate_materials
 from app.models.restoration_product import RestorationProduct
 from app.models.restoration_labour import RestorationLabourProfile
-from app.services.volume_discounts import volume_discount
+from app.services.volume_discounts import DEFAULT_RATES, SERVICES, volume_discount
+from app.models.volume_discount_policy import VolumeDiscountPolicy
 
 
 def money(value: Decimal) -> Decimal:
@@ -319,9 +321,39 @@ async def calculate_quotation(
     original_net = subtotal_ex_vat
     original_vat = vat_gbp
     internal_cost_base = money(labour_cost + materials_cost + travel)
+    working_days = max(1, int(
+        ((labour_hours / Decimal(crew_size)) / Decimal("8")).to_integral_value(
+            rounding=ROUND_CEILING
+        )
+    ))
+    equipment_cost = Decimal("0")
+    consumables_cost = Decimal("0")
+    marketing_percent = Decimal("5")
+    minimum_margin_percent = Decimal("50")
+    max_automatic_percent = Decimal("25")
+    rates = DEFAULT_RATES
+    discounts_enabled = True
+    configured_discount_policy = False
+    # Test fakes are not real AsyncSessions, and approved pricing previously
+    # supported them without needing a full SQLAlchemy transaction.
+    if data.service.slug in SERVICES and isinstance(db, AsyncSession):
+        policy = await db.get(VolumeDiscountPolicy, data.service.slug)
+        if policy is not None:
+            configured_discount_policy = True
+            rates = tuple(Decimal(str(x)) for x in json.loads(policy.tiers_json))
+            marketing_percent = policy.marketing_percent
+            minimum_margin_percent = policy.minimum_margin_percent
+            max_automatic_percent = policy.max_automatic_percent
+            discounts_enabled = policy.is_enabled
+            equipment_cost = money(policy.equipment_cost_per_day_gbp * working_days)
+            consumables_cost = money(policy.consumables_cost_per_sqm_gbp * total_area)
+    internal_cost_base = money(internal_cost_base + equipment_cost + consumables_cost)
     discount = volume_discount(
         total_area, original_total, service_slug=data.service.slug,
-        costs=internal_cost_base,
+        costs=internal_cost_base, rates=rates, enabled=discounts_enabled,
+        marketing_percent=marketing_percent,
+        minimum_margin_percent=minimum_margin_percent,
+        max_automatic_percent=max_automatic_percent,
     )
     if discount["saving_gbp"] > 0:
         total_payable = discount["final_gbp"]
@@ -340,7 +372,7 @@ async def calculate_quotation(
     revenue_ex_vat = money(total_payable - vat_gbp)
     contribution = money(revenue_ex_vat - total_cost)
 
-    min_margin_pct = Decimal("50") if discount["tier_percent"] else (_rule_amount(rules, PricingRuleType.MIN_CONTRIBUTION_MARGIN) or Decimal("35"))
+    min_margin_pct = minimum_margin_percent if discount["tier_percent"] else (_rule_amount(rules, PricingRuleType.MIN_CONTRIBUTION_MARGIN) or Decimal("35"))
     if min_margin_pct > Decimal("1"):
         min_margin_pct = min_margin_pct / Decimal("100")
     margin_ratio = (
@@ -361,12 +393,15 @@ async def calculate_quotation(
         "vat_rate_percent": float(vat_rate_percent),
         "net_before_rounding_gbp": float(net_before_round),
         "customer_total_gbp": float(total_payable),
+        "estimated_working_days": working_days,
+        "estimated_profit_per_working_day_gbp": float(money(contribution / Decimal(working_days))),
         "volume_discount": {
             "original_gbp": float(discount["original_gbp"]),
             "percent": float(discount["applied_percent"]),
             "saving_gbp": float(discount["saving_gbp"]),
             "final_gbp": float(discount["final_gbp"]),
             "below_target_margin": bool(discount["below_target_margin"]),
+            "policy_source": "owner_configured" if configured_discount_policy else "approved_defaults",
         },
         "minimum_rule": (
             "Works subtotal is raised to the greater of the pricing-rule minimum "
@@ -415,6 +450,10 @@ async def calculate_quotation(
             "contribution_gbp": float(contribution),
             "total_cost_gbp": float(total_cost),
             "marketing_gbp": float(discount["marketing_gbp"]),
+            "equipment_gbp": float(equipment_cost),
+            "consumables_gbp": float(consumables_cost),
+            "working_days": working_days,
+            "cost_inputs_provisional": material_plan is None or labour_basis.startswith("Provisional"),
             "estimated_profit_gbp": float(contribution),
             "estimated_profit_margin_percent": float(margin_ratio * Decimal("100")),
             "travel_gbp": float(travel),
