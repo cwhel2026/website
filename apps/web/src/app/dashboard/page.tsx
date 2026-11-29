@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { apiGet, apiPost } from "@/lib/api";
 import { getToken } from "@/lib/auth-client";
 import { PortalError, PortalKpi } from "@/components/portal-ui";
+import { FacebookGroupsKpi } from "@/components/facebook-groups-kpi";
 
 type Director = {signals: Record<string,number>; agents:{slug:string;name:string;mode:string;paused:boolean;emergency_stop:boolean}[]};
 type Command = { as_of: string; open_quotes: number; pending_approvals: number; coating_due_within_two_days: number; outstanding_invoice_gbp: string; upcoming_visits: {id:string; reference:string; start:string; type:string; weather_suitable:boolean|null}[]; director_tasks: {id:string; title:string; priority:number}[] };
@@ -145,6 +146,7 @@ export default function DashboardOverviewPage() {
         />
       )}
 
+      <FacebookGroupsKpi />
       <Link href="/dashboard/launch-readiness" className="mt-4 flex items-center justify-between rounded-2xl border border-[#eab308]/40 bg-gradient-to-br from-[#3b3218] to-[#242424] p-4"><div><p className="text-xs uppercase tracking-widest text-[#eab308]">Launch centre</p><p className="mt-1 font-semibold">Check operational readiness</p><p className="text-xs text-white/70">Integration evidence and setup steps</p></div><span aria-hidden="true">›</span></Link>
       <h2 className="mt-7 text-lg font-semibold">Business performance</h2>
       <div className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-4">
