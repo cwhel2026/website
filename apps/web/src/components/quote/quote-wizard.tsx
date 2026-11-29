@@ -385,7 +385,7 @@ export function QuoteWizard() {
           <div className="mt-2 h-1 bg-brand-line" aria-hidden>
             <div className="h-full bg-brand-gold" style={{ width: `${((step + 1) / STEPS.length) * 100}%` }} />
           </div>
-          <ol className="mt-3 hidden grid-cols-8 gap-2 sm:grid">
+          <ol className="mt-3 hidden grid-cols-7 gap-2 sm:grid">
             {STEPS.map((label, i) => (
               <li
                 key={label}
