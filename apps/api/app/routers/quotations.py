@@ -347,6 +347,9 @@ async def manually_override_quotation_volume_discount(
                  estimated_profit_margin_percent=float(margin * 100))
     breakdown["costs"] = costs
     breakdown["margin_ratio"] = float(margin)
+    if breakdown.get("estimated_working_days"):
+        days = Decimal(str(breakdown["estimated_working_days"]))
+        breakdown["estimated_profit_per_working_day_gbp"] = float(ManualVolumeDiscountIn._money(new_profit / days))
     breakdown["customer_total_gbp"] = float(new_total)
     breakdown["volume_discount"] = {
         **old_discount, "original_gbp": float(original),
