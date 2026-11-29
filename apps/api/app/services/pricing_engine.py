@@ -11,6 +11,7 @@ from app.models.quotation import SurfaceCondition
 from app.models.service import Service, ServiceCategory, SurfaceType
 from app.models.territory import Territory
 from app.services.restoration_materials import MaterialSpec, estimate_materials
+from app.models.restoration_product import RestorationProduct
 
 
 def money(value: Decimal) -> Decimal:
@@ -276,8 +277,17 @@ async def calculate_quotation(
         materials_cost += money(total_area * Decimal("1.10"))
 
     material_plan = None
-    if approved and data.material_specs is not None:
-        material_plan = estimate_materials(data.service.slug, total_area, data.material_specs)
+    specs = data.material_specs
+    if approved and specs is None and db is not None:
+        rows = (await db.execute(select(RestorationProduct).where(
+            RestorationProduct.service_slug == data.service.slug
+        ))).scalars().all()
+        if rows:
+            specs = [MaterialSpec(row.component, row.unit, row.coverage_sqm_per_unit,
+                                  row.pack_size, row.pack_price_gbp, row.coats,
+                                  row.waste_percent) for row in rows]
+    if approved and specs is not None:
+        material_plan = estimate_materials(data.service.slug, total_area, specs)
         materials_cost = Decimal(material_plan['consumed_cost_gbp'])
         materials_per_sqm = money(materials_cost / total_area)
 
