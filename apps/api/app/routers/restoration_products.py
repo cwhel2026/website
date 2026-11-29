@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth import get_current_admin, get_current_admin_writer
 from app.database import get_db
 from app.models.restoration_product import RestorationProduct
+from app.models.restoration_labour import RestorationLabourProfile
 from app.models.user import User
 from app.services.audit import record_audit
 from app.services.restoration_materials import REQUIRED_COMPONENTS, MaterialSpec, estimate_materials
@@ -56,6 +57,70 @@ def serialize(row: RestorationProduct) -> dict:
         "coats": row.coats, "waste_percent": str(row.waste_percent),
     }
 
+
+
+
+class LabourInput(BaseModel):
+    # Person-hours, multiplied by the configured crew size.
+    hours_per_sqm: Decimal = Field(gt=0, le=10, max_digits=10, decimal_places=4)
+    fixed_hours: Decimal = Field(ge=0, le=100, max_digits=10, decimal_places=2)
+    hourly_cost_gbp: Decimal = Field(ge=0, le=10000, max_digits=10, decimal_places=2)
+    crew_size: int = Field(ge=1, le=50)
+
+
+def labour_dict(row: RestorationLabourProfile) -> dict:
+    return {
+        "service_slug": row.service_slug,
+        "hours_per_sqm": str(row.hours_per_sqm),
+        "fixed_hours": str(row.fixed_hours),
+        "hourly_cost_gbp": str(row.hourly_cost_gbp),
+        "crew_size": row.crew_size,
+        "hours_basis": "person_hours",
+    }
+
+
+@router.get("/labour")
+async def list_labour(
+    db: Annotated[AsyncSession, Depends(get_db)],
+    _: Annotated[User, Depends(get_current_admin)],
+) -> dict:
+    rows = (await db.execute(select(RestorationLabourProfile))).scalars().all()
+    configured = {r.service_slug: r for r in rows}
+    return {
+        "services": [
+            {"service_slug": slug, "configured": slug in configured,
+             "labour": labour_dict(configured[slug]) if slug in configured else None}
+            for slug in REQUIRED_COMPONENTS
+        ],
+        "note": "Unconfigured labour uses provisional estimates. Settings change internal cost calculations only, never approved selling rates.",
+    }
+
+
+@router.put("/labour/{service_slug}")
+async def save_labour(
+    service_slug: str,
+    body: LabourInput,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    user: Annotated[User, Depends(get_current_admin_writer)],
+) -> dict:
+    if service_slug not in REQUIRED_COMPONENTS:
+        raise HTTPException(404, "Unsupported restoration service")
+    row = await db.get(RestorationLabourProfile, service_slug, with_for_update=True)
+    before = labour_dict(row) if row else None
+    if row is None:
+        row = RestorationLabourProfile(service_slug=service_slug)
+        db.add(row)
+    for key, value in body.model_dump().items():
+        setattr(row, key, value)
+    await db.flush()
+    after = labour_dict(row)
+    await record_audit(
+        db, actor_type="user", actor_id=str(user.id), action="restoration_labour.upsert",
+        entity_type="restoration_labour", entity_id=service_slug,
+        detail={"before": before, "after": after},
+    )
+    await db.commit()
+    return after
 
 @router.get("")
 async def list_products(
