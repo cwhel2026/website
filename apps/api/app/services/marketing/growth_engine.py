@@ -17,6 +17,8 @@ from app.models.marketing_experiment import MarketingExperiment
 from app.services.marketing.budget_controls import get_or_create_budget_policy
 from app.services.marketing.capacity_engine import territory_demand_insights
 from app.services.marketing.profitability_full import marketing_profitability_full
+from app.services.marketing.creative_brief import build_weekly_creative_brief
+from app.services.marketing.competitor_research import list_competitor_findings
 
 D = Decimal
 CENT = D("0.01")
@@ -169,6 +171,8 @@ async def build_growth_snapshot(db: AsyncSession) -> dict:
         .order_by(RegionalCampaign.created_at.desc()).limit(30)
     )).all()
     performance = await marketing_profitability_full(db, days=30)
+    organic_learning = await build_weekly_creative_brief(db)
+    verified_competitor_records = await list_competitor_findings(db, limit=6)
 
     return {
         "generated_at": datetime.now(UTC).isoformat(),
@@ -187,6 +191,16 @@ async def build_growth_snapshot(db: AsyncSession) -> dict:
              "simulation_only": c.simulation_only, "external_id_present": bool(c.external_campaign_id)}
             for c in meta_campaigns
         ],
+        "organic_learning": {
+            "posts_analysed": organic_learning.get("posts_analysed", 0),
+            "observed_angles": organic_learning.get("angle_counts", {}),
+            "boost_candidates": organic_learning.get("top_boost_candidates", [])[:3],
+            "quality": "organic engagement is directional only; not a paid-creative conversion experiment",
+        },
+        "competitor_research": {
+            "findings": verified_competitor_records,
+            "quality": "records from existing permitted research sources only; ad spend and competitor profits unknown",
+        },
         "experiment_history": [
             {"id": str(e.id), "name": e.name, "status": e.status.value,
              "hypothesis": e.hypothesis,
