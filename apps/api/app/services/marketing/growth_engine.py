@@ -184,6 +184,12 @@ async def build_growth_snapshot(db: AsyncSession) -> dict:
                             "horizon_days": capacity.horizon_days, "note": capacity.note},
         "areas": ranked,
         "budget_scenario": budget,
+        "owner_controls": {
+            "weekly_limit_gbp": str(policy.weekly_limit_gbp),
+            "meta_daily_limit_gbp": str(policy.meta_daily_limit_gbp),
+            "live_paid_spend_approved": bool(policy.live_paid_spend_approved),
+            "emergency_pause_all": bool(policy.emergency_pause_all),
+        },
         "creatives": creative_tests(area or "your service area") if area else [],
         "creative_frameworks_available": [t["framework"] for t in ANGLE_LIBRARY],
         "campaigns_on_file": [
