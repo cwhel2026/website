@@ -143,23 +143,23 @@ def _send_smtp(message: EmailMessage) -> None:
 def estimate_email_text(*, customer_name: str, postcode: str, total_gbp: str,
                         included: list[str], original_total_gbp: str | None = None,
                         discount_percent: str = "0", saving_gbp: str = "0") -> str:
-    lines = "\\n".join(f"- {item}" for item in included) or "- Driveway restoration as described"
+    lines = "\n".join(f"- {item}" for item in included) or "- Driveway restoration as described"
     discount_line = ""
     if Decimal(discount_percent) > 0 and original_total_gbp is not None:
         discount_line = (
-            f"Original estimate: £{Decimal(original_total_gbp):,.2f}\\n"
-            f"Larger-area discount: {Decimal(discount_percent):g}%\\n"
-            f"Your saving: £{Decimal(saving_gbp):,.2f}\\n"
-            f"Discounted estimate: £{Decimal(total_gbp):,.2f}\\n\\n"
+            f"Original estimate: £{Decimal(original_total_gbp):,.2f}\n"
+            f"Larger-area discount: {Decimal(discount_percent):g}%\n"
+            f"Your saving: £{Decimal(saving_gbp):,.2f}\n"
+            f"Discounted estimate: £{Decimal(total_gbp):,.2f}\n\n"
         )
     return (
-        f"Hello {customer_name},\\n\\n"
-        f"Your estimated price for the property at {postcode} is £{Decimal(total_gbp):,.2f}.\\n\\n"
+        f"Hello {customer_name},\n\n"
+        f"Your estimated price for the property at {postcode} is £{Decimal(total_gbp):,.2f}.\n\n"
         f"{discount_line}"
-        f"Included:\\n{lines}\\n\\n"
+        f"Included:\n{lines}\n\n"
         "This is an estimate, not a confirmed booking. Any additional repairs or "
-        "scope changes will be discussed and agreed before work starts.\\n\\n"
-        "SurfaceCoat Ltd\\nRestore. Protect. Transform.\\n"
+        "scope changes will be discussed and agreed before work starts.\n\n"
+        "SurfaceCoat Ltd\nRestore. Protect. Transform.\n"
     )
 
 
