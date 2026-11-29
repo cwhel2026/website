@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
 from typing import Any
 
 from sqlalchemy import func, select
@@ -102,10 +103,16 @@ async def run_daily_director_cycle(db: AsyncSession, *, execute_research: bool =
         "recent_findings": competitor_rows[:5],
     }
 
+    # No permanent "late autumn" claim in a year-round marketing agent.
+    season = ("winter" if datetime.now(ZoneInfo("Europe/London")).month in (12, 1, 2)
+              else "spring" if datetime.now(ZoneInfo("Europe/London")).month in (3, 4, 5)
+              else "summer" if datetime.now(ZoneInfo("Europe/London")).month in (6, 7, 8)
+              else "autumn")
     seasonal = {
-        "window": "Late autumn — coating weather sensitivity",
-        "recommendation": "Prioritise pressure washing slots; coat within 7 days when forecast allows",
-        "certainty": "verified",
+        "window": f"{season.title()} — restoration coating is weather-sensitive",
+        "recommendation": "Check the live local forecast before promising coating dates; plan the wash and suitable dry-weather coating visit within the agreed week",
+        "certainty": "general_operating_rule_only",
+        "weather_forecast_checked": False,
     }
 
     # Alex's daily brief now includes genuine local creative experiments,
