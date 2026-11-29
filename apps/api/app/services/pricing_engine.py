@@ -12,6 +12,7 @@ from app.models.service import Service, ServiceCategory, SurfaceType
 from app.models.territory import Territory
 from app.services.restoration_materials import MaterialSpec, estimate_materials
 from app.models.restoration_product import RestorationProduct
+from app.models.restoration_labour import RestorationLabourProfile
 
 
 def money(value: Decimal) -> Decimal:
@@ -256,11 +257,24 @@ async def calculate_quotation(
         vat_rate_percent = Decimal("0.00")
     total_inc_vat = total_payable
 
-    labour_rate = Decimal("42")
+    labour_rate = DEFAULT_LABOUR_RATE
     hours_per_sqm = LABOUR_HOURS_PER_SQM.get(
         data.service.category, Decimal("0.03")
     )
-    labour_hours = money(total_area * hours_per_sqm + Decimal("0.75"))
+    fixed_hours = Decimal("0.75")
+    crew_size = 1
+    labour_basis = "Provisional service-category labour allowance"
+    if approved and db is not None:
+        configured_labour = await db.get(RestorationLabourProfile, data.service.slug)
+        if configured_labour is not None:
+            hours_per_sqm = configured_labour.hours_per_sqm
+            fixed_hours = configured_labour.fixed_hours
+            labour_rate = configured_labour.hourly_cost_gbp
+            crew_size = configured_labour.crew_size
+            labour_basis = "Configured per-service labour assumptions"
+    # These are person-hours, not elapsed crew-hours. Multiply by crew
+    # size to avoid silently underestimating a multi-worker job.
+    labour_hours = money((total_area * hours_per_sqm + fixed_hours) * crew_size)
     labour_cost = money(labour_hours * labour_rate)
 
     materials_per_sqm = MATERIAL_COST_PER_SQM.get(
@@ -351,6 +365,11 @@ async def calculate_quotation(
         "costs": {
             "labour_hours": float(labour_hours),
             "labour_gbp": float(labour_cost),
+            "labour_basis": labour_basis,
+            "hours_per_sqm_per_person": float(hours_per_sqm),
+            "fixed_hours_per_person": float(fixed_hours),
+            "hourly_cost_gbp": float(labour_rate),
+            "crew_size": crew_size,
             "materials_gbp": float(materials_cost),
             "materials_per_sqm": float(materials_per_sqm),
             "materials_basis": "Configured product consumption" if material_plan is not None else ("Provisional retail cost allowance" if approved else "Legacy estimate"),
