@@ -60,6 +60,9 @@ type PackageItem = { title: string; detail: string };
 type ProvisionalQuotation = {
   input_fingerprint: string;
   total_gbp: string | number | null;
+  original_total_gbp?: string | number | null;
+  discount_percent?: string | number;
+  discount_saving_gbp?: string | number;
   vat_applied: boolean;
   travel_estimated?: boolean;
   customer_note: string;
@@ -77,6 +80,9 @@ type SuggestedWindow = { label: string; starts: string; kind: string };
 type SavedQuotation = {
   reference: string;
   total_gbp: string | number;
+  original_total_gbp?: string | number | null;
+  discount_percent?: string | number;
+  discount_saving_gbp?: string | number;
   vat_applied: boolean;
   travel_estimated?: boolean;
   intention: string;
@@ -1041,6 +1047,13 @@ function QuoteResultCard({
   return (
     <div className="text-center text-brand-ink">
       <p className="text-sm tracking-wide text-brand-ink/70">Your estimated price</p>
+      {Number(result.discount_percent ?? 0) > 0 && (
+        <div className="mt-4" aria-label="Volume discount">
+          <p className="text-lg text-brand-ink/60 line-through">£{Number(result.original_total_gbp).toFixed(2)}</p>
+          <p className="mt-2 text-sm font-semibold text-restore-dark">{Number(result.discount_percent)}% larger-area discount · Save £{Number(result.discount_saving_gbp).toFixed(2)}</p>
+          <p className="mt-2 text-sm text-brand-ink/75">Your larger surface area qualifies for our volume discount.</p>
+        </div>
+      )}
       <p className="mt-2 font-display text-4xl font-semibold">
         £{Number(result.total_gbp).toFixed(2)}
         {result.vat_applied ? (
