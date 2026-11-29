@@ -183,7 +183,7 @@ export default function QuotationsPage() {
                       {q.breakdown.volume_discount.percent}% discount · Saved £{Number(q.breakdown.volume_discount.saving_gbp).toFixed(2)}
                     </p>
                   ) : null}
-                  {q.breakdown && (
+                  {q.breakdown ? (
                     <details className="mt-1 text-xs text-slate-600">
                       <summary>Internal breakdown & profitability</summary>
                       {q.breakdown.volume_discount && Number(q.breakdown.volume_discount.percent) > 0 ? (
