@@ -51,6 +51,9 @@ class ProvisionalQuotationOut(BaseModel):
     original_total_gbp: Decimal | None = None
     discount_percent: Decimal = Decimal("0")
     discount_saving_gbp: Decimal = Decimal("0")
+    restoration_discounted_gbp: Decimal | None = None
+    repair_allowance_gbp: Decimal = Decimal("0")
+    repair_condition_label: str | None = None
     requires_review: bool = False
     included: list[PackageItem] = []
     visits: list[PackageItem] = []
@@ -129,6 +132,9 @@ class PublicQuotationOut(ORMModel):
     original_total_gbp: Decimal | None = None
     discount_percent: Decimal = Decimal("0")
     discount_saving_gbp: Decimal = Decimal("0")
+    restoration_discounted_gbp: Decimal | None = None
+    repair_allowance_gbp: Decimal = Decimal("0")
+    repair_condition_label: str | None = None
     customer_note: str
     repairs_note: str
     included: list[PackageItem] = []
