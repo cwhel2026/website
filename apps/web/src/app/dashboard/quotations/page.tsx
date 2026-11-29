@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { apiGet, apiPatch, apiPost } from "@/lib/api";
 import { getToken } from "@/lib/auth-client";
 
@@ -89,7 +90,7 @@ export default function QuotationsPage() {
 
   return (
     <div>
-      <h1 className="text-2xl font-semibold text-emerald-950 portal-department-title">Quotations</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3"><h1 className="text-2xl font-semibold text-emerald-950 portal-department-title">Quotations</h1><Link href="/dashboard/volume-discounts" className="rounded-lg border border-emerald-700 px-3 py-2 text-sm font-semibold text-emerald-950">Volume discount settings</Link></div>
       <p className="mt-2 text-sm text-slate-600">
         Customer totals, with the internal costing breakdown kept here for audit.
       </p>
