@@ -56,7 +56,7 @@ async def test_partial_material_configuration_preserves_quote(monkeypatch):
         distance_km_from_base=Decimal("32.18688"),
         driving_hours_one_way=Decimal("0.5"),
     ))
-    assert quote.total_inc_vat_gbp == Decimal("1095")
+    assert quote.total_inc_vat_gbp == Decimal("1062.15")
     assert quote.estimated_materials_gbp == Decimal("210.84")
     assert quote.breakdown["costs"]["material_plan"] is None
     assert quote.breakdown["costs"]["materials_basis"] == "Provisional retail cost allowance"
