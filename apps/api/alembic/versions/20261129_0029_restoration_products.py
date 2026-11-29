@@ -22,6 +22,7 @@ def upgrade():
         sa.Column("coats", sa.Integer(), nullable=False),
         sa.Column("waste_percent", sa.Numeric(6, 2), nullable=False),
         sa.CheckConstraint("coverage_sqm_per_unit > 0 AND pack_size > 0 AND pack_price_gbp >= 0"),
+        sa.CheckConstraint("coverage_sqm_per_unit < 1000000 AND pack_size < 1000000"),
         sa.CheckConstraint("coats BETWEEN 1 AND 10 AND waste_percent BETWEEN 0 AND 100"),
         sa.CheckConstraint("unit IN ('litre', 'kg')"),
         if_not_exists=True,
