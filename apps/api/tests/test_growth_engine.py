@@ -123,6 +123,7 @@ async def test_growth_snapshot_uses_verified_diary_and_saved_policy(monkeypatch)
         return SimpleNamespace(
             weekly_limit_gbp=D("150"), daily_limit_gbp=D("22"),
             meta_daily_limit_gbp=D("22"), emergency_pause_all=False,
+            live_paid_spend_approved=False,
         )
 
     async def profitability(_db, *, days):
