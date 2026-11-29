@@ -25,6 +25,8 @@ type Growth = {
   strategy: { targeting: string; objective: string; testing: string; retargeting: string; offer: string };
   funnel: { advertising_spend_gbp: number | null; advertising_spend_unknown: boolean; collected_revenue_paid_jobs_gbp: number | null; warning: string };
   guardrails: string[];
+  organic_learning: { posts_analysed: number; observed_angles: Record<string, number>; boost_candidates: { post_id: string; platform: string; recommendation: string; confidence: string }[]; quality: string };
+  competitor_research: { findings: { competitor_name: string; territory_code?: string; summary: string; source_url?: string; source_name: string }[]; quality: string };
 };
 type AttributionCampaign = {
   campaign_id: string; name: string; simulation_only: boolean; status: string;
@@ -194,6 +196,35 @@ export default function GrowthEnginePage() {
             ))}
           </div>
         )}
+      </MarketingCard>
+
+      <MarketingCard title="Alex's evidence library">
+        <p className="text-xs text-slate-600">Learning from imported real posts and sourced competitor information. These are research leads, not proven winning adverts.</p>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          <div className="rounded-xl bg-slate-50 p-3">
+            <p className="font-semibold">Organic creative signals</p>
+            <p className="mt-1 text-xs text-slate-600">Posts analysed: {growth.organic_learning.posts_analysed}</p>
+            {Object.keys(growth.organic_learning.observed_angles).length ? (
+              <div className="mt-2 flex flex-wrap gap-2">
+                {Object.entries(growth.organic_learning.observed_angles).map(([angle, count]) =>
+                  <span key={angle} className="rounded-full bg-white px-2 py-1 text-[11px]">{angle.replaceAll("_", " ")}: {count}</span>)}
+              </div>
+            ) : <p className="mt-2 text-xs text-slate-500">No labelled organic creative data yet.</p>}
+            {growth.organic_learning.boost_candidates.slice(0, 3).map(item =>
+              <p key={item.post_id} className="mt-2 text-xs text-slate-700">{item.platform}: {item.recommendation} ({item.confidence} confidence)</p>)}
+          </div>
+          <div className="rounded-xl bg-slate-50 p-3">
+            <p className="font-semibold">Recorded competitor research</p>
+            {growth.competitor_research.findings.length ? growth.competitor_research.findings.slice(0, 4).map(item =>
+              <div key={item.competitor_name + (item.territory_code || "")} className="mt-2 text-xs text-slate-700">
+                <strong>{item.competitor_name}</strong>
+                <p>{item.source_name} · {item.summary}</p>
+                {item.source_url?.startsWith("https://") &&
+                  <a href={item.source_url} target="_blank" rel="noopener noreferrer" className="font-semibold underline">See source</a>}
+              </div>) : <p className="mt-2 text-xs text-slate-500">No verified competitor findings stored yet.</p>}
+          </div>
+        </div>
+        <p className="mt-3 text-xs text-amber-800">Creative experiments still require approved real photos, comparable data and sufficient conversion samples before Alex can call a winner.</p>
       </MarketingCard>
 
       <MarketingCard title="Paid-job attribution, not vanity clicks">
