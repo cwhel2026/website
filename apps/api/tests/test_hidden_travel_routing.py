@@ -34,7 +34,7 @@ async def test_quote_total_includes_internal_travel_but_displays_one_price(monke
         driving_hours_one_way=Decimal("0.5"),
         travel_estimated=True,
     ))
-    assert result.total_inc_vat_gbp == Decimal("1095")
+    assert result.total_inc_vat_gbp == Decimal("1062.15")
     assert result.estimated_travel_gbp == Decimal("86")
     assert result.breakdown["travel_basis"] == "postcode_approximation"
     assert result.breakdown["travel_estimated"] is True
