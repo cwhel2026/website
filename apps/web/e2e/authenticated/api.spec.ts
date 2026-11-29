@@ -42,3 +42,33 @@ test("unauthenticated requests are rejected", async ({ playwright, baseURL }) =>
   }
   await anon.dispose();
 });
+
+test("Growth Engine uses real authorised business data, not mock ad metrics", async ({ request }) => {
+  const overview = await request.get("/api/v1/marketing/growth-engine");
+  expect(overview.status()).toBe(200);
+  const plan = await overview.json();
+  expect(plan.mode).toBe("owner_approval_only");
+  expect(plan.budget_scenario.status).toBe("scenario_only");
+  expect(plan.budget_scenario.requires_explicit_owner_campaign_approval).toBe(true);
+  expect(plan.funnel.marketing_roi).toBeNull();
+  expect(Array.isArray(plan.creatives)).toBe(true);
+  expect(plan.creatives.every((c: { status: string }) => c.status === "hypothesis_only")).toBe(true);
+  const attribution = await request.get("/api/v1/marketing/growth-engine/attribution?days=30");
+  expect(attribution.status()).toBe(200);
+  const funnel = await attribution.json();
+  expect(funnel.cross_channel_spend_validated).toBe(false);
+  expect(Array.isArray(funnel.campaigns)).toBe(true);
+});
+
+test("anonymous users cannot retrieve private marketing or campaign profitability", async ({ playwright, baseURL }) => {
+  const anon = await playwright.request.newContext({ baseURL, storageState: { cookies: [], origins: [] } });
+  for (const path of [
+    "/api/v1/marketing/growth-engine",
+    "/api/v1/marketing/growth-engine/attribution",
+    "/api/v1/marketing/growth-engine/meta",
+    "/api/v1/marketing/growth-engine/history",
+  ]) {
+    expect((await anon.get(path)).status(), path).toBe(401);
+  }
+  await anon.dispose();
+});

@@ -12,6 +12,7 @@ const ROUTES = [
   "/dashboard/expenses",
   "/dashboard/invoices",
   "/dashboard/marketing/overview",
+  "/dashboard/marketing/growth-engine",
   "/dashboard/marketing/campaigns",
   "/dashboard/marketing/growth-fund",
   "/dashboard/advertising",
@@ -101,4 +102,16 @@ test("command centre links to launch readiness", async ({ page }) => {
   await page.keyboard.press("Escape");
   await expect(menu).not.toBeVisible();
   await assertNoHorizontalOverflow(page);
+});
+
+test("Alex Growth Engine is approval-only, without fabricated financial ROI", async ({ page }) => {
+  const blocked = await enforceReadOnly(page);
+  await page.goto("/dashboard/marketing/growth-engine", { waitUntil: "networkidle" });
+  await expect(page.getByRole("heading", { name: "Growth Engine" })).toBeVisible();
+  await expect(page.getByText(/Approval-only · no ad spend/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save Alex's campaign plan" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Load live Meta insights" })).toBeVisible();
+  const body = await page.locator("main").innerText();
+  expect(body).not.toMatch(/Actual profit: £[0-9]|Guaranteed ROI/i);
+  expect(blocked).toEqual([]);
 });

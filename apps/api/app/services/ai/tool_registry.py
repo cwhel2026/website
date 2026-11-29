@@ -332,6 +332,21 @@ async def run_tool(db: AsyncSession, name: str, args: dict | None = None, *, age
     if name == "validate_ad_allocation":
         from app.services.ai.budget_math import validate_allocation
         return validate_allocation(**(args or {}))
+    if name == "marketing_growth_engine":
+        if agent_slug not in {"marketing", "personal_assistant"}:
+            return {"error": "Growth strategy is restricted to the authorised business director."}
+        from app.services.marketing.growth_engine import build_growth_snapshot
+        return await build_growth_snapshot(db)
+    if name == "marketing_attributed_performance":
+        if agent_slug not in {"marketing", "personal_assistant"}:
+            return {"error": "Campaign financial attribution requires the authorised director."}
+        from app.services.marketing.attributed_performance import attributed_performance
+        return await attributed_performance(db, days=30)
+    if name == "marketing_meta_campaign_insights":
+        if agent_slug not in {"marketing", "personal_assistant"}:
+            return {"error": "Live advertising insights require the authorised director."}
+        from app.services.marketing.meta_campaign_insights import fetch_meta_campaign_insights
+        return await fetch_meta_campaign_insights(days=7)
     if name == "marketing_experiments":
         from app.services.marketing.experiments_engine import list_experiments
         return {"experiments": (await list_experiments(db))[:30], "warning": "No verified variant-level winner data."}
@@ -417,3 +432,15 @@ OPENAI_TOOL_SPECS.append({"type": "function", "function": {
         "area_sqm": {"type": "number", "exclusiveMinimum": 0, "maximum": 100000}
     }, "required": ["postcode", "service_slug", "area_sqm"], "additionalProperties": False}
 }})
+
+# Alex's tools are read-only: ad creation, spend and publication still require
+# the existing owner-approved marketing execution workflow.
+for name, description in [
+    ("marketing_growth_engine", "Read live SurfaceCoat diary/CRM capacity, real budget rules and Alex's local Meta campaign creative hypotheses. This is a read-only planning tool: no ads launched or spend authorised."),
+    ("marketing_attributed_performance", "Review direct single-campaign attribution from real enquiries through saved quotations to completed jobs and paid invoices. Ambiguous credit, missing costs and period spend are explicitly withheld."),
+    ("marketing_meta_campaign_insights", "Read verified 7-day Meta campaign spend, impressions and clicks when linked. These are provider metrics, not proven job profit or ads created."),
+]:
+    OPENAI_TOOL_SPECS.append({"type": "function", "function": {
+        "name": name, "description": description,
+        "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
+    }})

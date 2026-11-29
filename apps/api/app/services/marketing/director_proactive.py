@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
 from typing import Any
 
 from sqlalchemy import func, select
@@ -11,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.marketing_ops import CommercialProspect, MarketingDirectorRun
 from app.models.territory import Territory
 from app.services.marketing.capacity_engine import territory_demand_insights
+from app.services.marketing.growth_engine import rank_territories, creative_tests
 from app.services.marketing.director import build_weekly_marketing_plan
 from app.services.marketing.integration_setup import build_integration_centre
 from app.services.marketing.competitor_research import list_competitor_findings
@@ -101,11 +103,25 @@ async def run_daily_director_cycle(db: AsyncSession, *, execute_research: bool =
         "recent_findings": competitor_rows[:5],
     }
 
+    # No permanent "late autumn" claim in a year-round marketing agent.
+    season = ("winter" if datetime.now(ZoneInfo("Europe/London")).month in (12, 1, 2)
+              else "spring" if datetime.now(ZoneInfo("Europe/London")).month in (3, 4, 5)
+              else "summer" if datetime.now(ZoneInfo("Europe/London")).month in (6, 7, 8)
+              else "autumn")
     seasonal = {
-        "window": "Late autumn — coating weather sensitivity",
-        "recommendation": "Prioritise pressure washing slots; coat within 7 days when forecast allows",
-        "certainty": "verified",
+        "window": f"{season.title()} — restoration coating is weather-sensitive",
+        "recommendation": "Check the live local forecast before promising coating dates; plan the wash and suitable dry-weather coating visit within the agreed week",
+        "certainty": "general_operating_rule_only",
+        "weather_forecast_checked": False,
     }
+
+    # Alex's daily brief now includes genuine local creative experiments,
+    # derived from diary capacity rather than fabricated ad performance.
+    growth_candidates = rank_territories(territories)
+    local_growth = next((a for a in growth_candidates if a["eligible_for_test"]), None)
+    creative_hypotheses = (
+        creative_tests(local_growth["territory_name"])[:3] if local_growth else []
+    )
 
     recommendations: list[dict] = []
     if pre_launch:
@@ -115,6 +131,14 @@ async def run_daily_director_cycle(db: AsyncSession, *, execute_research: bool =
                 "certainty": "verified",
             }
         )
+    if local_growth:
+        recommendations.append({
+            "action": f"Prepare three Facebook/Instagram creative tests for {local_growth['territory_name']}: transformation, restoration alternative and kerb appeal",
+            "reason": f"{local_growth['upcoming_appointments']} nearby appointments and {local_growth['allocated_spare_slots']} allocated spare slots; verify real media before publishing",
+            "certainty": "hypothesis",
+            "external_actions": False,
+            "requires_approval": True,
+        })
     recommendations.extend(cluster_opportunities[:3])
     for u in underserved[:2]:
         recommendations.append(
@@ -146,6 +170,9 @@ async def run_daily_director_cycle(db: AsyncSession, *, execute_research: bool =
     )
     evidence = {
         "integrations_checked": integrations["checked_at"],
+        "growth_engine": {"focus_area": local_growth["territory_name"] if local_growth else None,
+                          "draft_creative_tests": creative_hypotheses,
+                          "source": "diary_and_crm", "external_actions": False},
         "competitor_intel": competitor_note,
         "seasonal": seasonal,
         "profitability_30d": profit,

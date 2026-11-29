@@ -472,10 +472,13 @@ def marketing_daily_brief(self) -> dict:
                     from app.services.marketing.growth_fund import fund_summary
 
                     gf = await fund_summary(adb)
+                    from app.services.marketing.budget_controls import get_or_create_budget_policy
+                    policy = await get_or_create_budget_policy(adb)
                     body = (
                         f"Growth fund: £{gf['virtual_reserve_balance_gbp']:.2f} "
                         f"(available £{gf['available_uncommitted_gbp']:.2f})\n"
-                        f"Weekly ad limit: £150 until you approve more.\n\n"
+                        f"Recorded weekly ad cap: £{policy.weekly_limit_gbp:.2f}. "
+                        f"Live paid spend: {'authorised under policy' if policy.live_paid_spend_approved else 'not authorised'}.\n\n"
                         + (body or "")
                     )
                 except Exception:
