@@ -401,6 +401,7 @@ async def calculate_quotation(
             "saving_gbp": float(discount["saving_gbp"]),
             "final_gbp": float(discount["final_gbp"]),
             "below_target_margin": bool(discount["below_target_margin"]),
+            "marketing_percent": float(marketing_percent),
             "policy_source": "owner_configured" if configured_discount_policy else "approved_defaults",
         },
         "minimum_rule": (
