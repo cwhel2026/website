@@ -35,7 +35,7 @@ def _clean_row(row: dict) -> dict:
     return {
         "campaign_id": str(row.get("campaign_id") or ""),
         "campaign_name": str(row.get("campaign_name") or "")[:200],
-        "spend_gbp": str(spend),
+        "spend_account_currency": str(spend),
         "impressions": impressions,
         "clicks": clicks,
         "click_through_rate_percent": str((D(clicks) / D(impressions) * 100).quantize(D(".01"))) if impressions else None,
@@ -69,8 +69,19 @@ async def fetch_meta_campaign_insights(*, days: int = 7) -> dict:
     results: list[dict] = []
     seen: set[str] = set()
     has_more = False
+    currency = None
     try:
         async with httpx.AsyncClient(timeout=20) as client:
+            account_resp = await client.get(
+                f"https://graph.facebook.com/{API_VERSION}/{act}",
+                params={"fields": "currency"}, headers={"Authorization": f"Bearer {token}"}
+            )
+            account_resp.raise_for_status()
+            account_data = account_resp.json()
+            currency = account_data.get("currency") if isinstance(account_data, dict) else None
+            if not isinstance(currency, str) or len(currency) != 3 or not currency.isalpha():
+                raise ValueError("Meta account currency could not be verified")
+            currency = currency.upper()
             for page in range(MAX_PAGES):
                 resp = await client.get(url, params=params, headers={"Authorization": f"Bearer {token}"})
                 resp.raise_for_status()
@@ -93,11 +104,13 @@ async def fetch_meta_campaign_insights(*, days: int = 7) -> dict:
     except (httpx.HTTPError, ValueError, TypeError, KeyError):
         return {"ok": False, "reason": "Meta campaign insights could not be verified; check token permissions and API version",
                 "campaigns": [], "source": "meta_error", "window_days": days}
-    total_spend = sum((_nonnegative_decimal(c["spend_gbp"]) for c in results), D("0"))
+    total_spend = sum((_nonnegative_decimal(c["spend_account_currency"]) for c in results), D("0"))
     return {
         "ok": True, "source": "live_meta_marketing_api", "api_version": API_VERSION,
         "window_days": days, "fetched_at": datetime.now(UTC).isoformat(),
-        "campaigns": results, "total_spend_gbp": str(total_spend),
+        "campaigns": results, "account_currency": currency,
+        "total_spend_account_currency": str(total_spend),
+        "total_spend_gbp": str(total_spend) if currency == "GBP" else None,
         "possibly_truncated": has_more,
-        "warning": "Meta reports spend, impressions and clicks. Lead-to-paid-job attribution and advertising profit require verified linked CRM and invoices. Metrics are not simulated.",
+        "warning": "Meta reports spend in the ad account currency, impressions and clicks. Lead-to-paid-job attribution and advertising profit require verified linked CRM and invoices. Metrics are not simulated.",
     }
