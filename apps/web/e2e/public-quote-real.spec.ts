@@ -233,3 +233,35 @@ test("a callback request keeps the estimate and does not confirm a visit", async
   await expect(page.getByText(/callback request/i)).toBeVisible();
   await expect(page.getByText(/This is a booking request/i)).toBeVisible();
 });
+
+for (const scenario of [
+  { surface: "Block paving", finish: "", title: "Kiln-dried sand replenishment and Marl Coatings clear wet-look sealing", base: 1008 },
+  { surface: "Imprinted concrete", finish: "Clear resealing", title: "Creteprint clear sealing", base: 1008 },
+  { surface: "Imprinted concrete", finish: "Colour restoration and resealing", title: "Creteprint coloured sealing", base: 1176 },
+]) {
+  test("84 sqm service-specific estimate: " + scenario.title, async ({ page }) => {
+    await page.goto("/quote");
+    const essential = page.getByRole("button", { name: "Essential only" });
+    if (await essential.isVisible().catch(() => false)) await essential.click();
+    await page.getByLabel("Postcode").fill("L39 2YG");
+    await page.getByLabel("Town (optional)").fill("Ormskirk");
+    await page.getByRole("button", { name: "Check coverage" }).click();
+    await page.getByRole("button", { name: "Continue" }).click();
+    await page.getByRole("button", { name: new RegExp("^" + scenario.surface) }).click();
+    if (scenario.finish) await page.getByRole("radio", { name: scenario.finish, exact: true }).check();
+    await page.getByRole("button", { name: "Continue" }).click();
+    await page.getByPlaceholder("Length (m)").first().fill("12");
+    await page.getByPlaceholder("Width (m)").first().fill("7");
+    for (let i = 0; i < 3; i++) await page.getByRole("button", { name: "Continue" }).click();
+    const responsePromise = page.waitForResponse(r => r.url().includes("/quotations/provisional") && r.request().method() === "POST");
+    await page.getByRole("button", { name: "I just want an estimate" }).click();
+    const response = await responsePromise;
+    expect(response.ok()).toBeTruthy();
+    const quote = await response.json();
+    expect(Number(quote.total_gbp)).toBeGreaterThanOrEqual(scenario.base);
+    await expect(page.getByText("Your estimated price")).toBeVisible();
+    await expect(page.getByText("Visit 1 — Cleaning and preparation", { exact: true })).toBeVisible();
+    await expect(page.getByText("Visit 2 — " + scenario.title, { exact: true })).toBeVisible();
+    await expect(page.getByText(/Marl Coatings tarmac recolouring/)).toHaveCount(0);
+  });
+}

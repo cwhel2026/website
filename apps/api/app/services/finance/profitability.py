@@ -20,6 +20,11 @@ class JobProfitability:
     estimated_profit_gbp: Decimal
     invoiced_net_gbp: Decimal = Decimal('0')
     recorded_direct_cost_margin_gbp: Decimal | None = None
+    # A partial cash/direct-cost view only. These are not verified realised profits.
+    quote_revenue_ex_vat_gbp: Decimal = Decimal('0')
+    estimated_costs_gbp: Decimal = Decimal('0')
+    recorded_costs_ex_vat_gbp: Decimal = Decimal('0')
+    unrecorded_labour_and_overheads: bool = True
 
 
 @dataclass
@@ -36,16 +41,25 @@ async def job_profitability(db: AsyncSession, job_id: UUID) -> JobProfitability 
     if job is None:
         return None
     quote_revenue = Decimal("0")
+    quote_revenue_ex_vat = Decimal("0")
     contribution = Decimal("0")
     if job.quotation_id:
         q = await db.get(Quotation, job.quotation_id)
         if q and not q.is_test:
             quote_revenue = q.total_inc_vat_gbp
+            quote_revenue_ex_vat = q.subtotal_ex_vat_gbp
             contribution = q.estimated_contribution_gbp
     exp_result = await db.execute(
         select(func.coalesce(func.sum(Expense.amount_gbp), 0)).where(Expense.job_id == job_id)
     )
     expenses = Decimal(str(exp_result.scalar() or 0))
+    # Recorded direct costs exclude recoverable VAT. No automatic labour or
+    # overhead estimate should be subtracted again from this actuals view.
+    cost_ex_vat = await db.scalar(
+        select(func.coalesce(func.sum(Expense.amount_gbp - Expense.vat_gbp), 0))
+        .where(Expense.job_id == job_id)
+    )
+    recorded_costs_ex_vat = Decimal(str(cost_ex_vat or 0))
     # Estimated contribution already includes estimated costs. Do not deduct actual costs again.
     profit = contribution
     invoiced = await db.scalar(select(func.sum(Invoice.subtotal_ex_vat_gbp)).where(Invoice.job_id == job_id, Invoice.status.notin_([InvoiceStatus.DRAFT, InvoiceStatus.VOID])))
@@ -57,7 +71,10 @@ async def job_profitability(db: AsyncSession, job_id: UUID) -> JobProfitability 
         expenses_gbp=expenses,
         estimated_profit_gbp=profit,
         invoiced_net_gbp=net or Decimal('0'),
-        recorded_direct_cost_margin_gbp=net - expenses if net is not None else None,
+        recorded_direct_cost_margin_gbp=net - recorded_costs_ex_vat if net is not None else None,
+        quote_revenue_ex_vat_gbp=quote_revenue_ex_vat,
+        estimated_costs_gbp=quote_revenue_ex_vat - contribution if quote_revenue_ex_vat else Decimal("0"),
+        recorded_costs_ex_vat_gbp=recorded_costs_ex_vat,
     )
 
 
