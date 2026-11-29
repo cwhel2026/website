@@ -8,10 +8,13 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.auth import get_current_admin
+from app.auth import get_current_admin, get_current_admin_writer
 from app.database import get_db
 from app.models.crm import Enquiry, PipelineStage
 from app.models.quotation import Quotation, QuotationCalculation, QuotationStatus
+from app.models.jobs import Job
+from app.services.audit import record_audit
+from app.services.approval_service import ensure_quotation_approval
 from app.models.quotation_photo import QuotePhoto, QuotePhotoSet
 from app.models.user import User
 from app.rate_limit import limiter
@@ -266,6 +269,107 @@ async def get_quotation(
     if calc_row:
         out.breakdown = json.loads(calc_row.breakdown_json)
     return out
+
+class ManualVolumeDiscountIn(BaseModel):
+    discount_percent: Decimal
+    reason: str
+
+    @staticmethod
+    def _money(value: Decimal) -> Decimal:
+        from decimal import ROUND_HALF_UP
+        return value.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+@router.patch("/{quotation_id}/volume-discount")
+async def manually_override_quotation_volume_discount(
+    quotation_id: UUID,
+    body: ManualVolumeDiscountIn,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    user: Annotated[User, Depends(get_current_admin_writer)],
+) -> dict:
+    """Owner-only override of unaccepted prices; never adjusts paid jobs.
+
+    Uses the original price snapshot, so retrying or changing the percentage
+    cannot accidentally apply two discounts.
+    """
+    percent = body.discount_percent
+    if not percent.is_finite() or not Decimal("0") <= percent <= Decimal("25") or (
+        percent != percent.quantize(Decimal("0.01"))
+    ):
+        raise HTTPException(422, "Discount percentage must be 0–25 with at most 2 decimal places")
+    if not 5 <= len(body.reason.strip()) <= 500:
+        raise HTTPException(422, "Please provide a reason between 5 and 500 characters")
+    quotation = await db.get(Quotation, quotation_id, with_for_update=True)
+    if quotation is None:
+        raise HTTPException(404, "Quotation not found")
+    if quotation.is_test or quotation.status not in (QuotationStatus.PROVISIONAL, QuotationStatus.PENDING_APPROVAL):
+        raise HTTPException(409, "Only genuine unaccepted quotations can be changed")
+    if quotation.vat_charged:
+        raise HTTPException(409, "VAT-registered quotations require an accounting-reviewed amendment")
+    if await db.scalar(select(Job.id).where(Job.quotation_id == quotation.id)):
+        raise HTTPException(409, "Quotation already linked to a job; cannot change customer price")
+    calc = await db.scalar(select(QuotationCalculation)
+                           .where(QuotationCalculation.quotation_id == quotation.id)
+                           .order_by(QuotationCalculation.version.desc()).limit(1)
+                           .with_for_update())
+    if calc is None:
+        raise HTTPException(409, "Quotation has no saved pricing calculation")
+    breakdown = json.loads(calc.breakdown_json)
+    old_discount = breakdown.get("volume_discount") or {}
+    original = Decimal(str(old_discount.get("original_gbp", quotation.total_inc_vat_gbp)))
+    saving = ManualVolumeDiscountIn._money(original * percent / Decimal("100"))
+    new_total = original - saving
+    old_total = quotation.total_inc_vat_gbp
+    if new_total == old_total and Decimal(str(old_discount.get("percent", 0))) == percent:
+        return {"quotation_id": str(quotation.id), "original_gbp": str(original),
+                "discount_percent": str(percent), "saving_gbp": str(saving),
+                "final_gbp": str(new_total), "unchanged": True}
+    costs = breakdown.get("costs") or {}
+    previous_marketing = Decimal(str(costs.get("marketing_gbp", 0)))
+    previous_total_costs = Decimal(str(costs.get("total_cost_gbp", 0)))
+    marketing_percent = Decimal(str(old_discount.get("marketing_percent", 5)))
+    new_marketing = ManualVolumeDiscountIn._money(new_total * marketing_percent / Decimal("100"))
+    total_cost = previous_total_costs - previous_marketing + new_marketing
+    new_profit = new_total - total_cost
+    margin = new_profit / new_total if new_total else Decimal("0")
+    target_margin = Decimal(str(breakdown.get("min_margin_required", "0.50")))
+    if target_margin > 1:
+        target_margin /= 100
+    quotation.total_inc_vat_gbp = new_total
+    quotation.subtotal_ex_vat_gbp = new_total
+    quotation.vat_gbp = Decimal("0")
+    quotation.estimated_contribution_gbp = ManualVolumeDiscountIn._money(new_profit)
+    quotation.meets_minimum_margin = margin >= target_margin
+    quotation.requires_approval = True
+    quotation.status = QuotationStatus.PENDING_APPROVAL
+    costs.update(marketing_gbp=float(new_marketing), total_cost_gbp=float(total_cost),
+                 estimated_profit_gbp=float(new_profit),
+                 estimated_profit_margin_percent=float(margin * 100))
+    breakdown["costs"] = costs
+    breakdown["margin_ratio"] = float(margin)
+    breakdown["customer_total_gbp"] = float(new_total)
+    breakdown["volume_discount"] = {
+        **old_discount, "original_gbp": float(original),
+        "percent": float(percent), "saving_gbp": float(saving),
+        "final_gbp": float(new_total),
+        "below_target_margin": margin < target_margin,
+        "manual_override": True, "marketing_percent": float(marketing_percent),
+    }
+    previous_version = calc.version
+    db.add(QuotationCalculation(quotation_id=quotation.id, version=previous_version + 1,
+                                breakdown_json=json.dumps(breakdown)))
+    await ensure_quotation_approval(db, quotation)
+    await record_audit(db, actor_type="user", actor_id=str(user.id),
+                       action="quotation.volume_discount_override",
+                       entity_type="quotation", entity_id=str(quotation.id),
+                       detail={"old_total_gbp": str(old_total), "original_gbp": str(original),
+                               "discount_percent": str(percent), "final_gbp": str(new_total),
+                               "reason": body.reason.strip(), "calculation_version": previous_version + 1})
+    await db.commit()
+    return {"quotation_id": str(quotation.id), "original_gbp": str(original),
+            "discount_percent": str(percent), "saving_gbp": str(saving),
+            "final_gbp": str(new_total), "requires_approval": True, "unchanged": False}
+
 
 class AcceptQuotationIn(BaseModel):
     agreed_total_gbp: Decimal
