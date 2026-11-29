@@ -13,7 +13,7 @@ from app.services import quotation_workflow
 
 
 @pytest.mark.asyncio
-async def test_poor_condition_requires_review_without_changing_published_rate(monkeypatch):
+async def test_poor_condition_does_not_block_booking_or_change_published_rate(monkeypatch):
     profile = PricingProfile(id=uuid4(), name="surfacecoat-approved-restoration", version=3)
     profile.rules = [
         PricingRule(rule_type=PricingRuleType.PER_SQM, surface_type=SurfaceType.BLOCK_PAVING,
@@ -39,7 +39,7 @@ async def test_poor_condition_requires_review_without_changing_published_rate(mo
     poor = await calculate_quotation(None, PricingInput(**base, surface_condition=SurfaceCondition.POOR))
     assert good.total_inc_vat_gbp == poor.total_inc_vat_gbp == Decimal("1095")
     assert not good.requires_approval
-    assert poor.requires_approval
+    assert not poor.requires_approval
     assert poor.breakdown["condition_recorded"] == "poor"
 
 
