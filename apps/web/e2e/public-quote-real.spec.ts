@@ -58,7 +58,7 @@ test("minor tarmac damage receives separate provisional repair estimate and huma
   const heading = page.getByRole("heading", { name: "Thank you for choosing SurfaceCoat" });
   await expect(heading.or(problem)).toBeVisible({ timeout: 30_000 });
   if (await problem.isVisible()) throw new Error(await problem.innerText());
-  await expect(page.getByText(/may request photographs/i)).toBeVisible();
+  await expect(page.getByText(/We may request photographs to assess any damage/i)).toBeVisible();
   await expect(page.getByText(/agree your final repair price/i)).toBeVisible();
   await expect(page.getByRole("link", { name: "Add photographs later" })).toHaveCount(0);
 });
