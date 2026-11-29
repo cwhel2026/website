@@ -1,18 +1,20 @@
 import Link from "next/link";
 import Image from "next/image";
+import { VolumeOffers } from "@/components/home/volume-offers";
 import { CoverageChecker } from "@/components/home/coverage-checker";
 import { StockImage } from "@/components/site/stock-image";
 import { TransformationGallery } from "@/components/site/transformation-gallery";
 import { FAQ_ITEMS, HOW_IT_WORKS, SERVICE_CARDS, WHY_RESTORE } from "@/lib/site-content";
 import { MEDIA, serviceMedia } from "@/lib/media-assets";
-import { publicBrand } from "@/lib/public-brand";
+
 
 export default function HomePage() {
   return (
     <>
       <Hero />
-      <Transformations />
       <Services />
+      <VolumeOffers />
+      <Transformations />
       <WhyRestore />
       <HowItWorks />
       <Coverage />
@@ -24,38 +26,42 @@ export default function HomePage() {
 
 function Hero() {
   return (
-    <section className="relative overflow-hidden bg-brand-ink text-white">
-      <div className="absolute inset-0">
-        <picture className="absolute inset-0 block">
-          {MEDIA.hero.srcAvif ? <source srcSet={MEDIA.hero.srcAvif} type="image/avif" /> : null}
-          <source srcSet={MEDIA.hero.srcWebp} type="image/webp" />
-          <Image
-            src={MEDIA.hero.srcWebp}
-            alt={MEDIA.hero.alt}
-            fill
-            priority
-            className="object-cover object-[center_62%]"
-            sizes="100vw"
-          />
-        </picture>
-        <div className="absolute inset-0 bg-gradient-to-t from-brand-ink via-brand-ink/85 to-brand-ink/50 sm:bg-gradient-to-r sm:from-brand-ink sm:via-brand-ink/75 sm:to-brand-ink/35" />
+    <section className="bg-brand-ink text-white">
+      <div className="site-container grid gap-10 py-10 md:py-16 lg:grid-cols-[1fr_1.05fr] lg:items-center">
+        <div>
+          <p className="text-sm font-semibold uppercase tracking-[0.16em] text-brand-gold">A fresh look starts at your driveway</p>
+          <h1 className="mt-5 max-w-xl font-display text-5xl font-medium leading-[1.04] tracking-tight sm:text-7xl">
+            Don’t replace it.{" "}<br /><span className="text-brand-gold">Restore it.</span>
+          </h1>
+          <p className="mt-6 max-w-lg text-lg leading-relaxed text-white/75">
+            Bring tired tarmac, block paving and patterned concrete back to life. Professional cleaning, preparation and restoration for a welcome-home finish.
+          </p>
+          <div className="mt-8 flex flex-col gap-3 sm:flex-row">
+            <Link href="/quote" className="btn-primary">Get my instant estimate</Link>
+            <Link href="#services" className="btn-on-dark">Find my surface</Link>
+          </div>
+          <p className="mt-4 text-sm text-white/65">Free online estimate · No obligation to book</p>
+          <div className="mt-8 border-t border-white/15 pt-5">
+            <Link href="#savings" className="inline-flex min-h-11 items-center gap-3 text-base font-semibold text-brand-gold">
+              <span className="flex h-9 w-9 items-center justify-center rounded-full border border-brand-gold/40" aria-hidden="true">%</span>
+              Bigger driveway? Discover size-based savings
+            </Link>
+          </div>
+        </div>
+        <div className="relative mb-5 lg:mb-0">
+          <div className="relative aspect-[4/3] overflow-hidden rounded-2xl sm:aspect-[5/4]">
+            <Image src={MEDIA.hero.srcWebp} alt={MEDIA.hero.alt} fill priority className="object-cover" sizes="(max-width: 1024px) 100vw, 50vw" />
+          </div>
+          <div className="relative mx-4 -mt-14 rounded-xl border border-white/15 bg-[#252723] p-5 shadow-xl sm:mx-6">
+            <p className="text-sm uppercase tracking-widest text-brand-gold">Restore. Protect. Transform.</p>
+            <p className="mt-2 font-display text-2xl">Your surface. A new lease of life.</p>
+            <Link href="/transformations" className="mt-2 inline-flex min-h-11 items-center text-sm font-semibold underline underline-offset-4">Explore before &amp; after comparisons</Link>
+          </div>
+        </div>
       </div>
-      <div className="site-container relative flex flex-col justify-center py-8 sm:min-h-[70vh] sm:py-16">
-        <p className="text-xs font-semibold uppercase tracking-[0.22em] text-brand-gold">{publicBrand.tagline}</p>
-        <h1 className="mt-3 max-w-xl font-display text-[2.15rem] font-medium leading-[1.02] sm:text-6xl sm:leading-[0.98]">
-          Don’t replace it. Restore it.
-        </h1>
-        <p className="mt-4 max-w-lg text-sm leading-relaxed text-white/85 sm:mt-5 sm:text-lg">
-          Transform your tired driveway with professional surface restoration, without the expense and disruption of
-          a complete replacement.
-        </p>
-        <div className="mt-7 flex flex-col gap-3 sm:flex-row">
-          <Link href="/quote" className="btn-primary">
-            Get my instant estimate
-          </Link>
-          <Link href="/services" className="btn-on-dark">
-            Explore our services
-          </Link>
+      <div className="border-t border-white/15">
+        <div className="site-container grid grid-cols-1 divide-y divide-white/15 text-sm text-white/80 sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+          {["Prepared properly. Finished with care.", "Clear estimates before you commit.", "Homes, driveways & commercial spaces."].map(item => <p key={item} className="py-4 text-center sm:px-4">{item}</p>)}
         </div>
       </div>
     </section>
@@ -86,17 +92,17 @@ function Transformations() {
 
 function Services() {
   return (
-    <section className="border-y border-brand-line bg-white py-14 md:py-20">
+    <section className="border-y border-brand-line bg-white py-14 md:py-20" id="services">
       <div className="site-container">
         <p className="section-eyebrow">Our services</p>
         <h2 className="mt-3 max-w-xl font-display text-3xl font-medium md:text-4xl">
-          Restoration for the surface you already have.
+          What would you like to restore?
         </h2>
-        <div className="mt-10 grid gap-px bg-brand-line sm:grid-cols-2 lg:grid-cols-3">
+        <div className="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
           {SERVICE_CARDS.map((service) => {
             const image = serviceMedia(service.slug);
             return (
-              <article key={service.slug} className="flex flex-col bg-white">
+              <article key={service.slug} className="group flex flex-col overflow-hidden rounded-xl border border-brand-line bg-white transition-shadow hover:shadow-lg">
                 {image ? (
                   <StockImage asset={image} aspect="aspect-[16/10]" sizes="(max-width: 1024px) 100vw, 33vw" />
                 ) : (
@@ -112,7 +118,7 @@ function Services() {
                   <h3 className="font-display text-2xl font-medium">{service.name}</h3>
                   <p className="mt-2 flex-1 text-sm leading-relaxed text-brand-ink/70">{service.blurb}</p>
                   <Link href={service.href} className="mt-4 inline-flex min-h-11 items-center text-sm font-semibold">
-                    View service
+                    Explore {service.name.toLowerCase()}
                   </Link>
                 </div>
               </article>
@@ -132,8 +138,7 @@ function WhyRestore() {
         Keep a sound driveway. Refresh what people see.
       </h2>
       <p className="mt-4 max-w-2xl text-sm leading-relaxed text-brand-ink/75">
-        Restoration can suit a driveway whose construction is still sound. It is not a promise that every surface can
-        be saved, and it is not a guaranteed saving against replacement.
+        Restoration can suit a driveway whose construction is still sound. We assess the condition first and recommend the right treatment for your surface.
       </p>
       <ul className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {WHY_RESTORE.map((point) => (
@@ -177,10 +182,10 @@ function Coverage() {
     <section className="site-container py-14 md:py-20" id="coverage">
       <p className="section-eyebrow">Areas we cover</p>
       <h2 className="mt-3 max-w-2xl font-display text-3xl font-medium md:text-4xl">
-        {publicBrand.coverageAreas}.
+        Local care. Across the North West and beyond.
       </h2>
       <p className="mt-4 max-w-2xl text-sm leading-relaxed text-brand-ink/75">
-        Check a postcode before you start an estimate. We do not advertise a public office.
+        Find out if we cover your property, then get an estimate tailored to your surface.
       </p>
       <div className="mt-8">
         <CoverageChecker />
@@ -194,15 +199,15 @@ function FaqSection() {
     <section className="border-t border-brand-line bg-white py-14 md:py-20" id="faq">
       <div className="site-container">
         <p className="section-eyebrow">Questions</p>
-        <h2 className="mt-3 font-display text-3xl font-medium md:text-4xl">Before you ask us to call.</h2>
-        <dl className="mt-8 divide-y divide-brand-line border-y border-brand-line">
+        <h2 className="mt-3 font-display text-3xl font-medium md:text-4xl">A few things you might be wondering.</h2>
+        <div className="mt-8 divide-y divide-brand-line border-y border-brand-line">
           {FAQ_ITEMS.map((item) => (
-            <div key={item.q} className="py-5">
-              <dt className="font-semibold">{item.q}</dt>
-              <dd className="mt-2 max-w-3xl text-sm leading-relaxed text-brand-ink/75">{item.a}</dd>
-            </div>
+            <details key={item.q} className="group py-5">
+              <summary className="cursor-pointer py-1 font-semibold">{item.q}</summary>
+              <p className="mt-3 max-w-3xl text-base leading-relaxed text-brand-ink/75">{item.a}</p>
+            </details>
           ))}
-        </dl>
+        </div>
         <Link href="/faq" className="mt-6 inline-flex min-h-11 items-center text-sm font-semibold">
           All questions
         </Link>

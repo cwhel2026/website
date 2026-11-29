@@ -1,5 +1,8 @@
 import { test, expect } from "@playwright/test";
 
+// CI installs Chromium; preserve each project’s mobile viewport and touch settings.
+test.use({ browserName: "chromium" });
+
 test("homepage hero and quote CTA", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Don’t replace it. Restore it." })).toBeVisible();
@@ -47,4 +50,31 @@ test("public launch pages have no obsolete March launch notice", async ({ page }
     expect(response?.status()).toBe(200);
     await expect(page.getByText(/March 2027/i)).toHaveCount(0);
   }
+});
+
+test("savings preview follows enabled service policy", async ({ page }) => {
+  await page.route("**/api/v1/volume-discounts/public", route => route.fulfill({ json: { services: [
+    { service_slug: "tarmac-driveway-restoration", enabled: true, tiers: [{ from_sqm: "0", percent: "0" }, { from_sqm: "100", percent: "5" }] },
+    { service_slug: "block-paving-cleaning-sealing", enabled: false, tiers: [{ from_sqm: "0", percent: "0" }] },
+  ] } }));
+  await page.goto("/#savings");
+  const savings = page.locator("#savings");
+  await expect(savings.getByText("5% off", { exact: true })).toBeVisible();
+  await page.getByLabel("Choose your surface").selectOption("block-paving-cleaning-sealing");
+  await expect(savings.getByText(/No size-based discount applies/)).toBeVisible();
+  await expect(savings.getByText("5% off", { exact: true })).toHaveCount(0);
+});
+
+test("unavailable savings do not advertise invented discounts", async ({ page }) => {
+  await page.route("**/api/v1/volume-discounts/public", route => route.fulfill({ status: 503, body: "Unavailable" }));
+  await page.goto("/#savings");
+  await expect(page.locator("#savings").getByText(/preview is temporarily unavailable/)).toBeVisible();
+});
+
+test("contact offers direct email and public pages fit the viewport", async ({ page }) => {
+  await page.goto("/contact");
+  await expect(page.getByRole("link", { name: "bookings@surfacecoat.co.uk" }).first()).toHaveAttribute("href", "mailto:bookings@surfacecoat.co.uk");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy();
+  await page.goto("/");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy();
 });

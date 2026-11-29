@@ -63,6 +63,7 @@ export function SiteFooter() {
           <Link href="/quote" className="btn-primary mt-5">
             Get an instant estimate
           </Link>
+          <a className="mt-5 block break-all text-sm text-brand-gold underline underline-offset-4" href="mailto:bookings@surfacecoat.co.uk">bookings@surfacecoat.co.uk</a>
           <ul className="mt-6 space-y-2 text-sm">
             <li>
               <Link href="/privacy" className="text-white/70 hover:text-white">
@@ -79,8 +80,7 @@ export function SiteFooter() {
       </div>
       <div className="border-t border-white/10">
         <p className="site-container py-5 text-xs leading-relaxed text-white/75">
-          © {year} {publicBrand.legalName}. We do not publish reviews, accreditations or a project history we cannot
-          verify.
+          © {year} {publicBrand.legalName}. Restore. Protect. Transform.
         </p>
       </div>
     </footer>

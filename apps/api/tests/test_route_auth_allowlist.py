@@ -14,6 +14,8 @@ PUBLIC_ROUTES = {
     ("POST", "/api/v1/auth/login"),
     ("POST", "/api/v1/auth/logout"),
     ("POST", "/api/v1/auth/owner/recover"),
+    # Customer-visible discount percentages only; no internal cost/margin fields.
+    ("GET", "/api/v1/volume-discounts/public"),
     # Public website reads
     ("GET", "/api/v1/territories"),
     ("GET", "/api/v1/territories/{territory_id}"),

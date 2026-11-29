@@ -93,3 +93,25 @@ async def update_volume_discounts(
                        entity_id=service_slug, detail={"before": before, "after": after})
     await db.commit()
     return after
+
+
+def public_policy(service_slug: str, row: VolumeDiscountPolicy | None) -> dict:
+    """Only publish customer discounts, never internal margins or cost reserves."""
+    policy = render_policy(service_slug, row)
+    cap = Decimal(policy["max_automatic_percent"])
+    return {
+        "service_slug": service_slug,
+        "enabled": policy["enabled"],
+        "tiers": [
+            {"from_sqm": tier["from_sqm"],
+             "percent": str(min(Decimal(tier["percent"]), cap) if policy["enabled"] else Decimal("0"))}
+            for tier in policy["tiers"]
+        ],
+    }
+
+
+@router.get("/public")
+async def public_volume_discounts(db: Annotated[AsyncSession, Depends(get_db)]) -> dict:
+    rows = (await db.execute(select(VolumeDiscountPolicy))).scalars().all()
+    by_service = {row.service_slug: row for row in rows}
+    return {"services": [public_policy(slug, by_service.get(slug)) for slug in sorted(SERVICES)]}
