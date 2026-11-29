@@ -20,6 +20,7 @@ def upgrade():
         sa.CheckConstraint("fixed_hours >= 0 AND fixed_hours <= 100"),
         sa.CheckConstraint("hourly_cost_gbp >= 0 AND hourly_cost_gbp <= 10000"),
         sa.CheckConstraint("crew_size BETWEEN 1 AND 50"),
+        if_not_exists=True,
     )
 
 
