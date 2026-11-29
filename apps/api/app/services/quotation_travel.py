@@ -1,6 +1,11 @@
 """Server-side travel distance from the operational base (not client-supplied)."""
 
-from decimal import Decimal
+from decimal import ROUND_CEILING, Decimal
+
+# Conservative contingency for a missing road-distance provider. This is a
+# planning assumption, NEVER a verified road journey.
+ROUTING_FALLBACK_DISTANCE_FACTOR = Decimal("1.40")
+ROUTING_FALLBACK_AVG_SPEED_KMH = Decimal("45")
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -15,6 +20,22 @@ async def travel_km_from_base(db: AsyncSession, postcode: str) -> Decimal:
     base_lon = float(settings.base_longitude)
     point = await geocode_postcode(postcode)
     return haversine_km(base_lat, base_lon, point.latitude, point.longitude)
+
+async def approximate_road_travel_from_base(db: AsyncSession, postcode: str) -> tuple[Decimal, Decimal]:
+    """Estimate return-trip pricing inputs from a genuine postcode geocode.
+
+    The straight-line route is scaled up by 40% as a declared approximation.
+    No distance/time is fabricated if a real geocode is unavailable.
+    """
+    straight_line_km = await travel_km_from_base(db, postcode)
+    if not straight_line_km.is_finite() or straight_line_km < 0:
+        raise ValueError("Invalid postcode distance")
+    estimated_km = (straight_line_km * ROUTING_FALLBACK_DISTANCE_FACTOR).quantize(
+        Decimal("0.1"), rounding=ROUND_CEILING
+    )
+    driving_hours = estimated_km / ROUTING_FALLBACK_AVG_SPEED_KMH
+    return estimated_km, driving_hours
+
 
 async def road_travel_from_base(db: AsyncSession, postcode: str) -> tuple[Decimal, Decimal]:
     """OSRM-compatible road routing; never silently substitute straight-line travel."""
