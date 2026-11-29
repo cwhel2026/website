@@ -297,9 +297,15 @@ async def calculate_quotation(
             RestorationProduct.service_slug == data.service.slug
         ))).scalars().all()
         if rows:
-            specs = [MaterialSpec(row.component, row.unit, row.coverage_sqm_per_unit,
-                                  row.pack_size, row.pack_price_gbp, row.coats,
-                                  row.waste_percent) for row in rows]
+            # Partial supplier setup must not break the public quote flow.
+            # Keep the provisional allowance until *every* required component
+            # is configured, then switch as one complete material plan.
+            from app.services.restoration_materials import REQUIRED_COMPONENTS
+            required = REQUIRED_COMPONENTS.get(data.service.slug, set())
+            if {row.component for row in rows} >= required and required:
+                specs = [MaterialSpec(row.component, row.unit, row.coverage_sqm_per_unit,
+                                      row.pack_size, row.pack_price_gbp, row.coats,
+                                      row.waste_percent) for row in rows]
     if approved and specs is not None:
         material_plan = estimate_materials(data.service.slug, total_area, specs)
         materials_cost = Decimal(material_plan['consumed_cost_gbp'])
