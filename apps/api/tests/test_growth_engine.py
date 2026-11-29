@@ -171,7 +171,7 @@ async def test_meta_insight_reads_only_ad_account_and_stops_safely(monkeypatch):
     def handle(request):
         requests.append(request)
         assert request.url.host == "graph.facebook.com"
-        assert "/v25.0/act_123456/insights" in str(request.url)
+        assert "/v25.0/act_123456" in str(request.url)
         assert request.method == "GET"
         assert request.headers["authorization"] == "Bearer test-token"
         if str(request.url).endswith("/act_123456?fields=currency"):
