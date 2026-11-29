@@ -47,6 +47,7 @@ class ProvisionalQuotationOut(BaseModel):
     total_area_sqm: Decimal | None = None
     total_gbp: Decimal | None = None
     vat_applied: bool = False
+    travel_estimated: bool = False
     requires_review: bool = False
     included: list[PackageItem] = []
     visits: list[PackageItem] = []
@@ -121,6 +122,7 @@ class PublicQuotationOut(ORMModel):
     total_area_sqm: Decimal
     total_gbp: Decimal
     vat_applied: bool
+    travel_estimated: bool = False
     customer_note: str
     repairs_note: str
     included: list[PackageItem] = []

@@ -94,6 +94,7 @@ async def calculate_provisional_quotation(
     if pricing is None:
         return out
     out.requires_review = pricing.requires_approval
+    out.travel_estimated = bool(pricing.breakdown.get("travel_estimated"))
     out.total_area_sqm = pricing.total_area_sqm
     out.total_gbp = pricing.total_inc_vat_gbp
     out.vat_applied = pricing.vat_charged
@@ -159,6 +160,7 @@ async def submit_quotation(
         total_area_sqm=saved.total_area_sqm,
         total_gbp=saved.total_inc_vat_gbp,
         vat_applied=saved.vat_charged,
+        travel_estimated=bool(saved.breakdown and saved.breakdown.get("travel_estimated")),
         customer_note=CUSTOMER_NOTE,
         repairs_note=REPAIRS_NOTE,
         included=package["included"],

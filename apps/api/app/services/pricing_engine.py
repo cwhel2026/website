@@ -66,6 +66,7 @@ class PricingInput:
     vat_rate: Decimal = Decimal("0")
     driving_hours_one_way: Decimal | None = None
     material_specs: list[MaterialSpec] | None = None
+    travel_estimated: bool = False
 
 
 @dataclass
@@ -346,6 +347,8 @@ async def calculate_quotation(
             "on the pricing date."
         ),
         "visits": visits,
+        "travel_basis": "postcode_approximation" if data.travel_estimated else "road_routing",
+        "travel_estimated": data.travel_estimated,
         "lines": [
             {
                 "label": "Surface restoration",
