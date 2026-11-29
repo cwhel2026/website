@@ -25,6 +25,7 @@ type Growth = {
   strategy: { targeting: string; objective: string; testing: string; retargeting: string; offer: string };
   funnel: { advertising_spend_gbp: number | null; advertising_spend_unknown: boolean; collected_revenue_paid_jobs_gbp: number | null; warning: string };
   guardrails: string[];
+  owner_controls: { weekly_limit_gbp: string; meta_daily_limit_gbp: string; live_paid_spend_approved: boolean; emergency_pause_all: boolean };
   organic_learning: { posts_analysed: number; observed_angles: Record<string, number>; boost_candidates: { post_id: string; platform: string; recommendation: string; confidence: string }[]; quality: string };
   competitor_research: { findings: { competitor_name: string; territory_code?: string; summary: string; source_url?: string; source_name: string }[]; quality: string };
 };
@@ -130,6 +131,8 @@ export default function GrowthEnginePage() {
           </Link>
         </div>
         <p className="mt-3 text-xs text-white/65">Saving a plan creates an internal review record only. It will not launch a campaign, contact anyone or spend money.</p>
+        <p className="mt-2 text-xs text-white/75">Owner weekly cap: {gbp(growth.owner_controls.weekly_limit_gbp)} · Paid campaigns: {growth.owner_controls.live_paid_spend_approved ? "policy enabled; campaign-level approval still required" : "disabled"}</p>
+        {growth.owner_controls.emergency_pause_all && <p className="mt-2 font-semibold text-red-300">Emergency marketing pause is active.</p>}
       </div>
 
       {error && <p role="alert" className="rounded-xl border border-red-300 bg-red-50 p-3 text-sm text-red-900">{error}</p>}
@@ -274,6 +277,12 @@ export default function GrowthEnginePage() {
                 </div>)}
               </div>
             )}
+            {meta.account_currency === "GBP" && meta.total_spend_gbp != null &&
+                Number(meta.total_spend_gbp) > Number(growth.owner_controls.weekly_limit_gbp) && (
+                <p className="mt-2 rounded-lg bg-red-50 p-3 text-xs font-semibold text-red-800">
+                  Warning: Meta-reported 7-day spend exceeds the recorded weekly cap. Investigate delivery and billing. No external changes were made.
+                </p>
+              )}
             {meta.possibly_truncated && <p className="mt-2 text-xs text-amber-800">More pages may exist. This report is truncated; do not use this total for budget decisions.</p>}
             <p className="mt-2 text-xs text-slate-600">{meta.warning}</p>
           </div>
