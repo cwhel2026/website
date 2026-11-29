@@ -167,8 +167,6 @@ async def persist_submitted_quotation(
 
     sections_in = validate_sections(body.sections)
     approved = pricing.breakdown.get("pricing_tier", "").startswith("approved")
-    if approved and body.visible_damage and body.visible_damage.strip():
-        pricing.requires_approval = True
     status = (
         QuotationStatus.PENDING_APPROVAL
         if pricing.requires_approval
