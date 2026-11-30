@@ -20,6 +20,7 @@ from app.models.company import CompanyOnboardingTask, CompanyProfile
 from app.models.finance_sync import FinanceSyncRun
 from app.models.user import User, UserRole
 from app.models.facebook_groups import FacebookGroup, FacebookGroupRuleHistory, FacebookGroupPost
+from app.models.facebook_scan_attempt import FacebookScanAttempt
 
 __all__ = [
     "User",
@@ -48,4 +49,5 @@ __all__ = [
     "FacebookGroup",
     "FacebookGroupRuleHistory",
     "FacebookGroupPost",
+    "FacebookScanAttempt",
 ]
