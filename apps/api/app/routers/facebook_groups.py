@@ -202,7 +202,7 @@ async def eligible_groups(db: AsyncSession, day: date):
 
 @router.get("/ai/today")
 async def ai_today(db: Annotated[AsyncSession, Depends(get_db)], _: Annotated[User, Depends(get_current_admin)]) -> dict:
-    rows=await eligible_groups(db,date.today())
+    rows=await eligible_groups(db,local_now().date())
     return {"answer":"Today's Facebook posting list","groups":[{"id":str(g.id),"name":g.name,"town":g.town,"members":g.member_count,"status":g.status,"url":g.facebook_url,"rules":g.terms_summary} for g in rows]}
 
 @router.get("/discovery/coverage")
