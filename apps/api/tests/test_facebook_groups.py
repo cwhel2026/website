@@ -6,12 +6,14 @@ def test_group_status_requires_verified_advertising_permission():
 
 def test_group_status_ready_when_rules_allow_service():
     body = GroupIn(name="Test Group", facebook_url="https://facebook.com/groups/test",
-                   business_advertising_allowed=True, service_advertising_allowed=True)
+                   business_advertising_allowed=True, service_advertising_allowed=True,
+                   page_posts_allowed=True, shared_page_posts_allowed=True)
     assert derive_status(body) == "ready_to_post"
 
 def test_group_status_conditional_for_admin_approval():
     body = GroupIn(name="Test Group", facebook_url="https://facebook.com/groups/test",
                    business_advertising_allowed=True, service_advertising_allowed=True,
+                   page_posts_allowed=True, shared_page_posts_allowed=True,
                    admin_approval_required=True)
     assert derive_status(body) == "conditional"
 
