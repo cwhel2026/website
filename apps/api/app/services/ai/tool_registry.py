@@ -396,6 +396,12 @@ async def run_tool(db: AsyncSession, name: str, args: dict | None = None, *, age
         from app.services.facebook_group_scan_orchestrator import ranked_targets
         from app.services.facebook_scan_budget import budget_status
         return {"budget": await budget_status(), "priority_areas": await ranked_targets(db, limit=10)}
+    if name == "commercial_pipeline_evidence":
+        from app.services.ai.business_evidence import commercial_pipeline_evidence
+        return await commercial_pipeline_evidence(db)
+    if name == "completed_job_cost_evidence":
+        from app.services.ai.business_evidence import completed_job_cost_evidence
+        return await completed_job_cost_evidence(db)
     handler: ToolHandler | None = TOOL_HANDLERS.get(name)  # type: ignore[assignment]
     if not handler:
         return {"error": f"Unknown tool: {name}"}
@@ -464,3 +470,9 @@ for name, description in [
         "name": name, "description": description,
         "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
     }})
+
+for name, description in [
+    ("commercial_pipeline_evidence", "Read actual commercial pipeline stage counts and missing contact emails."),
+    ("completed_job_cost_evidence", "Review recorded costs and provisional direct margins for completed non-test jobs; not net profit."),
+]:
+    OPENAI_TOOL_SPECS.append({"type": "function", "function": {"name": name, "description": description, "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}})
