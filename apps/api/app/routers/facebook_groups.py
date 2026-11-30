@@ -155,6 +155,8 @@ async def eligible_groups(db: AsyncSession, day: date):
     rows=(await db.execute(select(FacebookGroup).where(FacebookGroup.status.in_(("ready_to_post","day_specific","conditional"))))).scalars().all()
     out=[]; weekday=day.strftime("%A").lower()
     for g in rows:
+        if derive_status(g) not in {"ready_to_post", "day_specific"} or not g.source_evidence:
+            continue
         if not g.rules_verified_at or day > g.rules_verified_at + timedelta(days=g.rules_review_interval_days):
             continue
         if g.permitted_days and weekday not in {d.strip().lower() for d in g.permitted_days.split(",")}:
@@ -239,6 +241,9 @@ async def update_group(group_id: UUID,body: GroupIn,db: Annotated[AsyncSession, 
 async def verify_group(group_id: UUID,db: Annotated[AsyncSession, Depends(get_db)],user: Annotated[User, Depends(get_current_admin_writer)]) -> dict:
     g=await db.get(FacebookGroup,group_id,with_for_update=True)
     if not g: raise HTTPException(404,"Group not found")
+    if not g.source_evidence or not g.terms_summary or derive_status(g)=="needs_verification":
+        raise HTTPException(409,"Complete rule evidence and advertising permissions before verification")
+    g.status=derive_status(g)
     g.rules_verified_at=date.today()
     db.add(FacebookGroupRuleHistory(group_id=g.id,status=g.status,terms_summary=g.terms_summary,evidence=g.source_evidence,verified_at=g.rules_verified_at,verified_by=user.id))
     await db.commit(); return serialise(g)
@@ -247,6 +252,11 @@ async def verify_group(group_id: UUID,db: Annotated[AsyncSession, Depends(get_db
 async def record_post(group_id: UUID,body: PostIn,db: Annotated[AsyncSession, Depends(get_db)],user: Annotated[User, Depends(get_current_admin_writer)]) -> dict:
     g=await db.get(FacebookGroup,group_id)
     if not g: raise HTTPException(404,"Group not found")
-    if g.status=="do_not_post": raise HTTPException(409,"This group is marked DO NOT POST")
+    if g.status not in {"ready_to_post", "day_specific"} or derive_status(g) not in {"ready_to_post", "day_specific"}:
+        raise HTTPException(409,"Group is not cleared for ordinary posting")
+    if not g.rules_verified_at or not g.source_evidence or date.today() > g.rules_verified_at + timedelta(days=g.rules_review_interval_days):
+        raise HTTPException(409,"Current rule evidence is required")
+    if g.permitted_days and date.today().strftime("%A").lower() not in g.permitted_days.split(","):
+        raise HTTPException(409,"Posting is not permitted today")
     row=FacebookGroupPost(group_id=group_id,posted_at=body.posted_at or datetime.now(UTC),posted_by=user.id,status=body.status,post_reference=body.post_reference,notes=body.notes,result_notes=body.result_notes)
     db.add(row); await db.commit(); return {"ok":True,"id":str(row.id)}
