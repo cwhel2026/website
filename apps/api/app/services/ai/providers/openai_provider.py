@@ -116,7 +116,7 @@ async def chat_with_openai(
     total_completion = 0
 
     async with httpx.AsyncClient(timeout=60.0) as client:
-        for step in range(4):
+        for step in range(8):
             ok, msg = await check_spend_allowed(db)
             if not ok:
                 raise RuntimeError(msg)
@@ -136,7 +136,7 @@ async def chat_with_openai(
             if not tool_calls:
                 reply = choice.get("content") or "No response."
                 if consulted and "consult_colleague" in tool_data:
-                    reply += "\n\nArthur consultation: " + ("Completed; " + complete_excerpt(str(tool_data["consult_colleague"].get("assessment", "")), 1000) if consultation_succeeded else "Unavailable. Financial review not completed.")
+                    reply += "\n\nColleague consultation: " + ("Completed; " + complete_excerpt(str(tool_data["consult_colleague"].get("assessment", "")), 1000) if consultation_succeeded else "Unavailable. Financial review not completed.")
                 from app.services.audit import record_audit
                 await record_audit(db, actor_type="ai_employee", actor_id=agent_slug, action="employee_decision_report", entity_type="ai_employee", detail={"question": question[:2000], "reply": reply[:3400], "evidence_tools": list(tool_data), "model": model, "estimated_cost_gbp": str(sum(cost_tracker)), "consulted": consultation_succeeded})
                 footer = f"\n\nAI: {model} | Est. cost £{sum(cost_tracker):.4f}" if root_call else ""
@@ -168,7 +168,7 @@ async def chat_with_openai(
                             result = {"colleague": EMPLOYEES[department][0], "assessment": assessment, "provider": provider}
                         except Exception:
                             result = {"error": "Colleague assessment unavailable; do not claim consultation succeeded."}
-                elif not allowed_tool(agent_slug, name):
+                elif not allowed_tool(agent_slug, name) or (execution_context is None and name in {"queue_employee_work", "employee_work_status"}):
                     result = {"error": "Action requires explicit owner approval"}
                 else:
                     try:
