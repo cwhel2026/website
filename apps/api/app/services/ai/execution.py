@@ -91,7 +91,7 @@ async def execute_work(db, task):
     if kind == "marketing_review":
         evidence = await collect_evidence(db, ("revenue_objectives", "commercial_pipeline_evidence", "marketing_capacity", "marketing_attributed_performance", "marketing_budget_policy"))
         return await review_evidence(db, task, kind, evidence)
-    names = ("revenue_objectives", "completed_job_cost_evidence", "finance_summary", "finance_cashflow", "finance_tax_reserves", "pricing_profile") if kind == "finance_review" else ("revenue_objectives", "commercial_pipeline_evidence", "jobs_next_week", "wash_pending_coat", "rain_risk_coating", "quotations_awaiting", "marketing_capacity")
+    names = ("payment_reserve_review", "revenue_objectives", "completed_job_cost_evidence", "finance_summary", "finance_cashflow", "finance_tax_reserves", "pricing_profile") if kind == "finance_review" else ("revenue_objectives", "commercial_pipeline_evidence", "jobs_next_week", "wash_pending_coat", "rain_risk_coating", "quotations_awaiting", "marketing_capacity")
     evidence = await collect_evidence(db, names)
     return await review_evidence(db, task, kind, evidence)
 
