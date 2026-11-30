@@ -31,9 +31,12 @@ async def queue_daily_reviews(db):
     from zoneinfo import ZoneInfo
     day = datetime.now(ZoneInfo("Europe/London")).date()
     queued = 0
-    for slug, kind in (("finance", "finance_review"), ("personal_assistant", "operations_review")):
+    for slug, kind in (("marketing", "marketing_review"), ("finance", "finance_review"), ("personal_assistant", "operations_review")):
         profile = await db.scalar(select(AgentProfile).where(AgentProfile.slug == slug).with_for_update())
         if not profile or profile.is_paused or profile.emergency_stop:
+            continue
+        pending = await db.scalar(select(AgentTask.id).where(AgentTask.agent_slug == slug, AgentTask.action_key == "employee_execution", AgentTask.assigned_by == "scheduled_review", AgentTask.status.in_([TaskStatus.QUEUED, TaskStatus.RUNNING])).limit(1))
+        if pending:
             continue
         ident = uuid5(NAMESPACE_URL, f"surfacecoat:daily-review:{slug}:{day}")
         if await db.get(AgentTask, ident):
