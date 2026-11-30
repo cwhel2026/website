@@ -39,7 +39,7 @@ START_MESSAGE = (
     "🌦 /weather — weather intelligence\n"
     "🔐 /approvals — review pending decisions\n"
     "📆 /schedule — coating deadlines\n"
-    "🔍 /scan_facebook — run up to three discovery searches\n"
+    "🔍 /scan_facebook — run one discovery search\n"
     "🔎 /test_facebook — Facebook scanner diagnostic\n"
     "🧠 /director — business priorities\n\n"
     "Chat with Olivia (marketing) or Arthur (finance): start your message with their name, or Both.\\n"
