@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 import httpx
 from sqlalchemy import select
 from app.models.facebook_groups import FacebookGroup, FacebookGroupRuleHistory
-from app.services.facebook_group_discovery import group_url, candidate_rejection
+from app.services.facebook_group_discovery import group_url, candidate_rejection, REGIONS
 from app.services.facebook_scan_budget import reserve_search, finish_search, budget_status
 from app.services.facebook_rules_analysis import rule_suggestions
 
@@ -50,6 +50,16 @@ async def research_public_rules(db, limit=10):
         FacebookGroup.status.in_(("needs_verification", "ready_to_post", "day_specific", "conditional")),
         (FacebookGroup.last_activity_check.is_(None) | (FacebookGroup.last_activity_check < (datetime.now(UTC)-timedelta(days=30)).date()))
     ).order_by(FacebookGroup.created_at).limit(limit))).all()
+    existing = (await db.scalars(select(FacebookGroup).where(FacebookGroup.status == "needs_verification"))).all()
+    flagged = 0
+    for candidate in existing:
+        if candidate.area and candidate.town:
+            reason = candidate_rejection(candidate.area, candidate.town, candidate.name, (candidate.source_evidence or "").split("\n")[-1]) if candidate.area in REGIONS else None
+            if reason:
+                marker = "Discovery quality review: " + reason
+                if marker not in (candidate.notes or ""):
+                    candidate.notes = ((candidate.notes or "") + "\n" + marker).strip()
+                    flagged += 1
     found = 0
     indexed = 0
     search_attempts = 0
@@ -88,4 +98,4 @@ async def research_public_rules(db, limit=10):
             group.terms_summary = outcome
             group.last_activity_check = datetime.now(UTC).date()
         await db.commit()
-    return {"reviewed": len(groups), "public_candidates": found, "manual_review": len(groups), "indexed_leads": indexed}
+    return {"reviewed": len(groups), "public_candidates": found, "manual_review": len(groups), "indexed_leads": indexed, "quality_flagged": flagged}
