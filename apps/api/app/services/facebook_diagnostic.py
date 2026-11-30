@@ -31,3 +31,14 @@ async def facebook_diagnostic(db: AsyncSession) -> dict:
         "Provider connectivity": "Not tested; no paid searches made",
         "AI usage": "None",
     }
+
+
+async def facebook_scan_now(db: AsyncSession) -> dict:
+    """Explicit owner request; use the same quota and importer as the worker."""
+    from app.services.facebook_group_scan_orchestrator import scan_and_import
+    if not os.getenv("BRAVE_SEARCH_API_KEY"):
+        return {"status": "not_configured", "detail": "BRAVE_SEARCH_API_KEY missing on API service"}
+    if os.getenv("FACEBOOK_SCAN_ENABLED", "true").lower() not in {"1", "true", "yes"}:
+        return {"status": "disabled"}
+    result = await scan_and_import(db, max_scans=1)
+    return {**result, "AI usage": "None", "Posting": "No posts published"}
