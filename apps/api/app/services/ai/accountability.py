@@ -23,3 +23,23 @@ async def accountability_snapshot(db):
             "tasks_created_last_7_days": {status.value: counts.get((slug, status), 0) for status in TaskStatus},
             "basis": "Recorded task states for tasks created in the last seven days; not sales or productivity estimates."})
     return result
+
+
+async def queue_daily_reviews(db):
+    import json
+    from uuid import NAMESPACE_URL, uuid5
+    from zoneinfo import ZoneInfo
+    day = datetime.now(ZoneInfo("Europe/London")).date()
+    queued = 0
+    for slug, kind in (("finance", "finance_review"), ("personal_assistant", "operations_review")):
+        profile = await db.scalar(select(AgentProfile).where(AgentProfile.slug == slug).with_for_update())
+        if not profile or profile.is_paused or profile.emergency_stop:
+            continue
+        ident = uuid5(NAMESPACE_URL, f"surfacecoat:daily-review:{slug}:{day}")
+        if await db.get(AgentTask, ident):
+            continue
+        db.add(AgentTask(id=ident, agent_slug=slug, assigned_by="scheduled_review", action_key="employee_execution",
+            title=RESPONSIBILITIES[slug][1], payload_json=json.dumps({"kind": kind, "brief": RESPONSIBILITIES[slug][1]}), status=TaskStatus.QUEUED))
+        queued += 1
+    await db.flush()
+    return queued
