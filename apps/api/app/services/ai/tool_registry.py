@@ -164,6 +164,15 @@ for name, description in [
 OPENAI_TOOL_SPECS.append({"type": "function", "function": {"name": "coating_estimate", "description": "Calculate material purchase and consumption, contribution, margin and markup using explicit owner supplied inputs. Never guess missing values.", "parameters": {"type": "object", "properties": {k: {"type": "number"} for k in ("area", "coverage", "coats", "pack_litres", "pack_cost", "waste_percent", "revenue", "other_costs")}, "required": ["area", "coverage", "coats", "pack_litres", "pack_cost", "waste_percent", "revenue", "other_costs"], "additionalProperties": False}}})
 
 OPENAI_TOOL_SPECS.append({"type":"function","function":{"name":"facebook_groups_today","description":"Read the SurfaceCoat Facebook local group database and return groups eligible to post today. Never infer or invent group rules.","parameters":{"type":"object","properties":{},"additionalProperties":False}}})
+for tool_name, tool_description in [
+    ("facebook_groups_near_jobs", "Find verified Facebook groups in the exact towns of upcoming appointments. Read-only, no estimated proximity or unverified rules."),
+    ("facebook_scanner_status", "Show current Facebook discovery search budget and the priority areas where more groups are needed. Read-only, never starts scans or publishes posts."),
+]:
+    OPENAI_TOOL_SPECS.append({"type":"function", "function": {
+        "name": tool_name, "description": tool_description,
+        "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
+    }})
+
 
 def coating_estimate(args):
     from app.services.material_costing import estimate_coating
@@ -380,6 +389,13 @@ async def run_tool(db: AsyncSession, name: str, args: dict | None = None, *, age
     if name == "facebook_groups_today":
         from app.services.facebook_group_marketing import today_posting_list
         return await today_posting_list(db)
+    if name == "facebook_groups_near_jobs":
+        from app.services.facebook_group_territory import opportunities_near_jobs
+        return await opportunities_near_jobs(db)
+    if name == "facebook_scanner_status":
+        from app.services.facebook_group_scan_orchestrator import ranked_targets
+        from app.services.facebook_scan_budget import budget_status
+        return {"budget": await budget_status(), "priority_areas": await ranked_targets(db, limit=10)}
     handler: ToolHandler | None = TOOL_HANDLERS.get(name)  # type: ignore[assignment]
     if not handler:
         return {"error": f"Unknown tool: {name}"}
