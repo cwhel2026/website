@@ -329,15 +329,17 @@ async def import_groups(body: GroupBulkImport, db: Annotated[AsyncSession, Depen
 
 @router.post("")
 async def create_group(body: GroupIn,db: Annotated[AsyncSession, Depends(get_db)],_: Annotated[User, Depends(get_current_admin_writer)]) -> dict:
-    g=FacebookGroup(**body.model_dump()); g.status=derive_status(body); db.add(g); await db.commit(); await db.refresh(g); return serialise(g)
+    fields=body.model_dump(exclude={"rules_verified_at"})
+    g=FacebookGroup(**fields); g.status="needs_verification" if derive_status(body)!="do_not_post" else "do_not_post"
+    db.add(g); await db.commit(); await db.refresh(g); return serialise(g)
 
 @router.patch("/{group_id}")
 async def update_group(group_id: UUID,body: GroupIn,db: Annotated[AsyncSession, Depends(get_db)],user: Annotated[User, Depends(get_current_admin_writer)]) -> dict:
     g=await db.get(FacebookGroup,group_id,with_for_update=True)
     if not g: raise HTTPException(404,"Group not found")
-    for k,v in body.model_dump().items(): setattr(g,k,v)
-    g.status=derive_status(body)
-    if body.rules_verified_at: db.add(FacebookGroupRuleHistory(group_id=g.id,status=g.status,terms_summary=g.terms_summary,evidence=g.source_evidence,verified_at=body.rules_verified_at,verified_by=user.id))
+    for k,v in body.model_dump(exclude={"rules_verified_at"}).items(): setattr(g,k,v)
+    g.rules_verified_at=None
+    g.status="needs_verification" if derive_status(body)!="do_not_post" else "do_not_post"
     await db.commit(); await db.refresh(g); return serialise(g)
 
 @router.post("/{group_id}/verify")
