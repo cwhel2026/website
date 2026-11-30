@@ -764,11 +764,12 @@ def facebook_group_posting_brief(self) -> dict:
 @celery_app.task(name="rmd.employee_accountability", bind=True)
 def employee_accountability(self):
     from app.database import SessionLocal as AsyncSessionLocal
-    from app.services.ai.accountability import accountability_snapshot
+    from app.services.ai.accountability import accountability_snapshot, queue_daily_reviews
     from app.services.notifications.outbox import enqueue_notification
 
     async def _run():
         async with AsyncSessionLocal() as db:
+            queued = await queue_daily_reviews(db)
             rows = await accountability_snapshot(db)
             lines = []
             for row in rows:
@@ -778,5 +779,5 @@ def employee_accountability(self):
                 body="\\n\\n".join(lines), category="employee_accountability",
                 dedupe_key=f"employee-accountability:{datetime.now(UTC).date()}")
             await db.commit()
-            return {"employees": len(rows)}
+            return {"employees": len(rows), "reviews_queued": queued}
     return asyncio.run(_run())
