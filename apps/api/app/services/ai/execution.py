@@ -93,6 +93,9 @@ async def execute_work(db, task):
         return await review_evidence(db, task, kind, evidence)
     names = ("payment_reserve_review", "revenue_objectives", "completed_job_cost_evidence", "finance_summary", "finance_cashflow", "finance_tax_reserves", "pricing_profile") if kind == "finance_review" else ("revenue_objectives", "commercial_pipeline_evidence", "jobs_next_week", "wash_pending_coat", "rain_risk_coating", "quotations_awaiting", "marketing_capacity")
     evidence = await collect_evidence(db, names)
+    if kind == "finance_review" and task.assigned_by == "scheduled_review":
+        from app.services.finance.payment_reserves import queue_receipt_reserve_alerts
+        evidence["receipt_alerts_queued"] = await queue_receipt_reserve_alerts(db)
     return await review_evidence(db, task, kind, evidence)
 
 
@@ -126,13 +129,13 @@ async def run_next_employee_work(db):
             task.status = TaskStatus.COMPLETED
             task.completed_at = datetime.now(UTC)
             await record_audit(db, actor_type="ai_employee", actor_id=task.agent_slug, action="employee_work_completed", entity_type="agent_task", entity_id=task.id, detail={"kind": result['kind'], "campaign_id": result.get('campaign_id')})
-            await enqueue_notification(db, channel="telegram", title="Employee work completed", body=f"{result['summary']}\nReference: {task.id}\nReview the saved evidence in the dashboard.", category="assistant_reply", dedupe_key=f"employee-completed:{task.id}", payload={"reply_chat_id": int(task.assigned_by.split(':')[1])} if task.assigned_by.startswith("telegram:") else {})
+            await enqueue_notification(db, channel="telegram", title="Employee work completed", body=f"{result['summary']}\nReference: {task.id}\nReview the saved evidence in the dashboard.", category="assistant_reply" if task.assigned_by.startswith("telegram:") else "employee_review", dedupe_key=f"employee-completed:{task.id}", payload={"reply_chat_id": int(task.assigned_by.split(':')[1])} if task.assigned_by.startswith("telegram:") else {})
     except Exception:
         await db.refresh(task)
         task.status = TaskStatus.FAILED if task.iteration_count >= task.max_iterations else TaskStatus.QUEUED
         task.result_json = json.dumps({"error": "Work failed; no partial business writes committed", "attempt": task.iteration_count})
         if task.status == TaskStatus.FAILED:
-            await enqueue_notification(db, channel="telegram", title="Employee work needs attention", body=f"Could not complete {task.title} after {task.iteration_count} attempts. Reference: {task.id}", category="assistant_reply", dedupe_key=f"employee-failed:{task.id}", payload={"reply_chat_id": int(task.assigned_by.split(':')[1])} if task.assigned_by.startswith("telegram:") else {})
+            await enqueue_notification(db, channel="telegram", title="Employee work needs attention", body=f"Could not complete {task.title} after {task.iteration_count} attempts. Reference: {task.id}", category="assistant_reply" if task.assigned_by.startswith("telegram:") else "employee_review", dedupe_key=f"employee-failed:{task.id}", payload={"reply_chat_id": int(task.assigned_by.split(':')[1])} if task.assigned_by.startswith("telegram:") else {})
         await db.commit()
         return {"processed": 0, "failed_attempt": True}
     await db.commit()
