@@ -8,9 +8,9 @@ async def today_posting_list(db: AsyncSession) -> dict:
     rows=(await db.execute(select(FacebookGroup).where(FacebookGroup.status.in_(("ready_to_post","day_specific","conditional"))).order_by(FacebookGroup.member_count.desc().nullslast()))).scalars().all()
     eligible=[]
     for g in rows:
-        if g.rules_verified_at and today > g.rules_verified_at + timedelta(days=g.rules_review_interval_days):
+        if not g.rules_verified_at or today > g.rules_verified_at + timedelta(days=g.rules_review_interval_days):
             continue
-        if g.permitted_days and today.strftime("%A").lower() not in g.permitted_days.lower():
+        if g.permitted_days and today.strftime("%A").lower() not in {d.strip().lower() for d in g.permitted_days.split(",")}:
             continue
         last=await db.scalar(select(func.max(FacebookGroupPost.posted_at)).where(FacebookGroupPost.group_id==g.id))
         if last and g.max_post_frequency_days:
