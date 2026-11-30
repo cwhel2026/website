@@ -396,6 +396,9 @@ async def run_tool(db: AsyncSession, name: str, args: dict | None = None, *, age
         from app.services.facebook_group_scan_orchestrator import ranked_targets
         from app.services.facebook_scan_budget import budget_status
         return {"budget": await budget_status(), "priority_areas": await ranked_targets(db, limit=10)}
+    if name == "revenue_objectives":
+        from app.services.ai.revenue_objectives import read_objectives
+        return await read_objectives(db)
     if name == "revenue_target_plan":
         from app.services.ai.revenue_plan import revenue_plan
         return revenue_plan(args)
@@ -481,3 +484,5 @@ for name, description in [
     OPENAI_TOOL_SPECS.append({"type": "function", "function": {"name": name, "description": description, "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}})
 
 OPENAI_TOOL_SPECS.append({"type":"function","function":{"name":"revenue_target_plan","description":"Calculate a hypothetical monthly revenue plan using explicit owner assumptions or verified business evidence. Ask for missing inputs. Available days must exclude existing bookings. No spending or task execution authorised.","parameters":{"type":"object","properties":{"target_gbp":{"type":"number"},"booked_gbp":{"type":"number"},"average_job_gbp":{"type":"number"},"quote_conversion_percent":{"type":"number"},"available_days":{"type":"number"},"days_per_job":{"type":"number"},"contribution_percent":{"type":"number"}},"required":["target_gbp","booked_gbp","average_job_gbp","quote_conversion_percent","available_days","days_per_job","contribution_percent"],"additionalProperties":false}}})
+
+OPENAI_TOOL_SPECS.append({"type":"function","function":{"name":"revenue_objectives","description":"Read saved owner-set monthly revenue targets; not forecasts or spending authority.","parameters":{"type":"object","properties":{},"additionalProperties":False}}})
