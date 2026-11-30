@@ -39,6 +39,7 @@ START_MESSAGE = (
     "🌦 /weather — weather intelligence\n"
     "🔐 /approvals — review pending decisions\n"
     "📆 /schedule — coating deadlines\n"
+    "🔎 /test_facebook — Facebook scanner diagnostic\n"
     "🧠 /director — business priorities\n\n"
     "Chat with Olivia (marketing) or Arthur (finance): start your message with their name, or Both.\\n"
     "Ask a business question or send a driveway photo. Use #receipt in the caption for bookkeeping and #marketing for marketing photos."
@@ -392,7 +393,9 @@ async def telegram_webhook(
                 tool_analytics_snapshot, tool_schedule_proposals,
             )
             from app.services.business_director import director_signals
+            from app.services.facebook_diagnostic import facebook_diagnostic
             commands = {
+                "/test_facebook": ("FACEBOOK NETWORK DIAGNOSTIC", facebook_diagnostic),
                 "/director": ("BUSINESS PRIORITIES", director_signals),
                 "/today": ("TODAY'S CONFIRMED JOBS", tool_jobs_today),
                 "/diary": ("NEXT SEVEN DAYS", tool_jobs_next_week),
