@@ -14,6 +14,10 @@ def rule_suggestions(text: str) -> dict:
     if not text or not text.strip():
         raise ValueError("Paste the group rules to analyse")
     cleaned = re.sub(r"\s+", " ", text).strip()[:12000]
+    business_pattern = r"\b(?:business(?:es)?|advertis\w*|promot\w*|commercial|services?|self.promotion|traders?|page posts?|sharing|external links?|offers?|discounts?)\b"
+    relevant = [part.strip() for part in re.split(r"\n+|(?<=[.!?])\s+", text) if re.search(business_pattern, part, re.I)]
+    business_evidence = "\n".join(relevant)[:12000]
+    # Preserve contextual frequency and approval clauses even when they omit business keywords.
     lowered = cleaned.lower()
     found_days = sorted(set(re.findall(DAY_TEXT, lowered)), key=DAYS.index)
     frequency = None
@@ -38,5 +42,7 @@ def rule_suggestions(text: str) -> dict:
         "admin_approval_mentioned": admin,
         "advertising_thread_mentioned": thread,
         "original_rules": cleaned,
+        "business_rule_evidence": business_evidence,
+        "business_permission_confirmed": False,
         "warning": "Words may be negated or refer to examples; verify exact permissions, Page sharing, time windows and the original rules before approving.",
     }
