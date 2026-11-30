@@ -3,6 +3,7 @@ import os
 import re
 from urllib.parse import urlsplit
 import httpx
+from app.services.facebook_scan_budget import reserve_search, finish_search
 
 REGIONS = {
     "West Lancashire": ["Burscough", "Ormskirk", "Skelmersdale", "Aughton", "Bickerstaffe", "Parbold", "Tarleton", "Hesketh Bank", "Rufford", "Scarisbrick", "Banks", "Halsall", "Lathom", "Newburgh", "Appley Bridge", "Holmeswood"],
@@ -31,9 +32,14 @@ async def discover(region: str, town: str, category: str) -> dict:
     if not key:
         raise RuntimeError("BRAVE_SEARCH_API_KEY is not configured")
     query = f'site:facebook.com/groups/ "{town}" {CATEGORIES[category]}'
-    async with httpx.AsyncClient(timeout=20) as client:
-        response = await client.get("https://api.search.brave.com/res/v1/web/search", params={"q": query, "count": 20, "country": "GB"}, headers={"X-Subscription-Token": key, "Accept": "application/json"})
-        response.raise_for_status()
+    attempt = await reserve_search(region, town, category)
+    try:
+        async with httpx.AsyncClient(timeout=20) as client:
+            response = await client.get("https://api.search.brave.com/res/v1/web/search", params={"q": query, "count": 20, "country": "GB"}, headers={"X-Subscription-Token": key, "Accept": "application/json"})
+            response.raise_for_status()
+    except Exception:
+        await finish_search(attempt, "failed")
+        raise
     candidates = {}
     for result in response.json().get("web", {}).get("results", []):
         url = group_url(result.get("url", ""))
@@ -42,4 +48,5 @@ async def discover(region: str, town: str, category: str) -> dict:
         if not url or not title or town.casefold() not in (title + " " + snippet).casefold():
             continue
         candidates[url] = {"name": title[:255], "facebook_url": url, "area": region, "town": town, "category": category, "source_evidence": f"Public search result: {url}\nQuery: {query}\n{snippet[:2000]}", "notes": "Discovery lead only. Verify location, group membership and all advertising rules manually."}
+    await finish_search(attempt, "completed", len(candidates))
     return {"query": query, "groups": list(candidates.values()), "count": len(candidates), "rules_verified": False}
