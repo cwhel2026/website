@@ -55,7 +55,14 @@ class PostIn(BaseModel):
 def derive_status(g: GroupIn | FacebookGroup) -> str:
     if g.business_advertising_allowed is False or g.service_advertising_allowed is False:
         return "do_not_post"
-    if g.business_advertising_allowed is None or g.service_advertising_allowed is None:
+    if g.page_posts_allowed is False or g.shared_page_posts_allowed is False:
+        return "do_not_post"
+    if (
+        g.business_advertising_allowed is None
+        or g.service_advertising_allowed is None
+        or g.page_posts_allowed is None
+        or g.shared_page_posts_allowed is None
+    ):
         return "needs_verification"
     if g.admin_approval_required or g.advertising_thread_required:
         return "conditional"
@@ -107,8 +114,10 @@ async def eligible_groups(db: AsyncSession, day: date):
     rows=(await db.execute(select(FacebookGroup).where(FacebookGroup.status.in_(("ready_to_post","day_specific","conditional"))))).scalars().all()
     out=[]; weekday=day.strftime("%A").lower()
     for g in rows:
-        if g.rules_verified_at and day > g.rules_verified_at+timedelta(days=g.rules_review_interval_days): continue
-        if g.permitted_days and weekday not in g.permitted_days.lower(): continue
+        if not g.rules_verified_at or day > g.rules_verified_at + timedelta(days=g.rules_review_interval_days):
+            continue
+        if g.permitted_days and weekday not in {d.strip().lower() for d in g.permitted_days.split(",")}:
+            continue
         last=await db.scalar(select(func.max(FacebookGroupPost.posted_at)).where(FacebookGroupPost.group_id==g.id))
         if last and g.max_post_frequency_days and datetime.now(UTC) < last+timedelta(days=g.max_post_frequency_days): continue
         out.append(g)
