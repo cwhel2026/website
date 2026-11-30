@@ -107,13 +107,13 @@ async def run_next_employee_work(db):
             task.status = TaskStatus.COMPLETED
             task.completed_at = datetime.now(UTC)
             await record_audit(db, actor_type="ai_employee", actor_id=task.agent_slug, action="employee_work_completed", entity_type="agent_task", entity_id=task.id, detail={"kind": result['kind'], "campaign_id": result.get('campaign_id')})
-            await enqueue_notification(db, channel="telegram", title="Employee work completed", body=f"{result['summary']}\nReference: {task.id}\nReview the saved evidence in the dashboard.", category="assistant_reply", dedupe_key=f"employee-completed:{task.id}", payload={"reply_chat_id": int(task.assigned_by.split(':')[1])})
+            await enqueue_notification(db, channel="telegram", title="Employee work completed", body=f"{result['summary']}\nReference: {task.id}\nReview the saved evidence in the dashboard.", category="assistant_reply", dedupe_key=f"employee-completed:{task.id}", payload={"reply_chat_id": int(task.assigned_by.split(':')[1])} if task.assigned_by.startswith("telegram:") else {})
     except Exception:
         await db.refresh(task)
         task.status = TaskStatus.FAILED if task.iteration_count >= task.max_iterations else TaskStatus.QUEUED
         task.result_json = json.dumps({"error": "Work failed; no partial business writes committed", "attempt": task.iteration_count})
         if task.status == TaskStatus.FAILED:
-            await enqueue_notification(db, channel="telegram", title="Employee work needs attention", body=f"Could not complete {task.title} after {task.iteration_count} attempts. Reference: {task.id}", category="assistant_reply", dedupe_key=f"employee-failed:{task.id}", payload={"reply_chat_id": int(task.assigned_by.split(':')[1])})
+            await enqueue_notification(db, channel="telegram", title="Employee work needs attention", body=f"Could not complete {task.title} after {task.iteration_count} attempts. Reference: {task.id}", category="assistant_reply", dedupe_key=f"employee-failed:{task.id}", payload={"reply_chat_id": int(task.assigned_by.split(':')[1])} if task.assigned_by.startswith("telegram:") else {})
         await db.commit()
         return {"processed": 0, "failed_attempt": True}
     await db.commit()
