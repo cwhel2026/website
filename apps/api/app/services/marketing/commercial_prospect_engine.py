@@ -43,7 +43,7 @@ async def search_companies_house(db: AsyncSession, *, query: str, limit: int = 2
     skipped = 0
     for item in (payload.get("items") or [])[:limit]:
         name = item.get("title") or ""
-        if not name:
+        if not name or item.get("company_status") != "active":
             continue
         addr = item.get("address") or {}
         postcode = addr.get("postal_code")
@@ -53,6 +53,8 @@ async def search_companies_house(db: AsyncSession, *, query: str, limit: int = 2
             skipped += 1
             continue
         territory = await resolve_territory_for_postcode(db, postcode) if postcode else None
+        if territory is None:
+            continue
         score = commercial_lead_score(
             has_email=False,
             has_postcode=bool(postcode),
@@ -63,7 +65,7 @@ async def search_companies_house(db: AsyncSession, *, query: str, limit: int = 2
             dedupe_key=key,
             business_name=name[:255],
             business_type=(item.get("description") or "")[:120] or None,
-            site_address=", ".join(
+            registered_address=", ".join(
                 x for x in (addr.get("address_line_1"), addr.get("locality")) if x
             )[:500]
             or None,
@@ -76,8 +78,8 @@ async def search_companies_house(db: AsyncSession, *, query: str, limit: int = 2
             opportunity_category="commercial_surface",
             lead_score=score,
             evidence_json={"company_number": item.get("company_number"), "raw_status": item.get("company_status")},
-            lawful_basis="legitimate_interest",
-            is_corporate_subscriber=True,
+            lawful_basis=None,
+            is_corporate_subscriber=None,
         )
         db.add(prospect)
         imported += 1
