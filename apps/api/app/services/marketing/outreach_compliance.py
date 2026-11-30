@@ -1,5 +1,6 @@
 """UK GDPR / PECR safeguards for B2B outreach drafts — no external send without approval."""
 
+from datetime import date, timedelta
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -13,6 +14,11 @@ def validate_outreach_eligibility(prospect: CommercialProspect) -> tuple[bool, s
         return False, "Verified corporate subscriber and contact email required."
     if not prospect.lawful_basis:
         return False, "Lawful basis not recorded."
+    evidence = (prospect.evidence_json or {}).get("contact_verification") or {}
+    if not evidence.get("reviewed_by") or not evidence.get("source_url") or evidence.get("email") != prospect.contact_email:
+        return False, "Owner-reviewed contact evidence required."
+    if not prospect.verified_on or prospect.verified_on < date.today() - timedelta(days=90):
+        return False, "Contact verification expired or missing."
     return True, "OK"
 
 
