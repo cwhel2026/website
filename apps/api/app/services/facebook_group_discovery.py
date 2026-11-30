@@ -16,6 +16,25 @@ REGIONS = {
 }
 CATEGORIES = {"buy_sell": "buy sell", "community": "community residents", "recommendations": "local recommendations", "business": "local businesses services"}
 
+REGION_CONTEXT = {"West Lancashire": "Lancashire", "Preston and South Ribble": "Lancashire", "Fylde and Wyre": "Lancashire", "Chorley": "Lancashire", "East Lancashire": "Lancashire", "Greater Manchester": "Greater Manchester", "Merseyside": "Merseyside"}
+AMBIGUOUS = {"leigh", "banks", "longton", "hutton", "warton", "eccleston", "adlington", "standish", "kirkby", "preston", "newburgh", "nelson", "bury", "trafford", "chorley", "crofton", "rufford", "halsall", "aughton"}
+
+def candidate_rejection(region: str, town: str, title: str, snippet: str) -> str | None:
+    combined = title + " " + snippet
+    if not re.search(r"\b" + re.escape(town) + r"\b", combined, re.I):
+        return "town_missing"
+    if re.search(r"\b(?:leigh[ -]on[ -]sea|leigh creek|essex|australia|south australia|new zealand)\b", combined, re.I):
+        return "conflicting_location"
+    if re.search(r"\b(?:army cadets?|swimmers?|swimming club|football club|rugby club|school alumni|lost pets|gaming clan)\b", title, re.I):
+        return "special_interest"
+    if not re.search(r"\b(?:community|residents?|local|business(?:es)?|buy|sell|selling|market(?:place)?|recommendations?|noticeboard|news|what.s on|advertis\w*|services|shop|support|village|town|neighbou?rhood)\b", combined, re.I):
+        return "relevance_unconfirmed"
+    if town.casefold() in AMBIGUOUS:
+        anchors = [REGION_CONTEXT[region], region] + [t for t in REGIONS[region] if t != town and t.casefold() not in AMBIGUOUS]
+        if not any(re.search(r"\b" + re.escape(a) + r"\b", combined, re.I) for a in anchors):
+            return "location_unconfirmed"
+    return None
+
 def group_url(value: str) -> str | None:
     p = urlsplit(value)
     if p.scheme != "https" or p.hostname not in {"facebook.com", "www.facebook.com", "m.facebook.com"}:
@@ -31,7 +50,7 @@ async def discover(region: str, town: str, category: str) -> dict:
     key = os.getenv("BRAVE_SEARCH_API_KEY")
     if not key:
         raise RuntimeError("BRAVE_SEARCH_API_KEY is not configured")
-    query = f'site:facebook.com/groups/ "{town}" {CATEGORIES[category]}'
+    query = f'site:facebook.com/groups/ "{town}" "{REGION_CONTEXT[region]}" {CATEGORIES[category]}'
     attempt = await reserve_search(region, town, category)
     try:
         async with httpx.AsyncClient(timeout=20) as client:
@@ -41,12 +60,17 @@ async def discover(region: str, town: str, category: str) -> dict:
         await finish_search(attempt, "failed")
         raise
     candidates = {}
+    rejected = {}
     for result in response.json().get("web", {}).get("results", []):
         url = group_url(result.get("url", ""))
         title = str(result.get("title", "")).strip()
         snippet = str(result.get("description", ""))
-        if not url or not title or town.casefold() not in (title + " " + snippet).casefold():
+        if not url or not title:
+            continue
+        reason = candidate_rejection(region, town, title, snippet)
+        if reason:
+            rejected[reason] = rejected.get(reason, 0) + 1
             continue
         candidates[url] = {"name": title[:255], "facebook_url": url, "area": region, "town": town, "category": category, "source_evidence": f"Public search result: {url}\nQuery: {query}\n{snippet[:2000]}", "notes": "Discovery lead only. Verify location, group membership and all advertising rules manually."}
     await finish_search(attempt, "completed", len(candidates))
-    return {"query": query, "groups": list(candidates.values()), "count": len(candidates), "rules_verified": False}
+    return {"query": query, "groups": list(candidates.values()), "count": len(candidates), "rules_verified": False, "rejected": rejected}
