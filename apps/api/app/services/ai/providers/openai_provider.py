@@ -39,6 +39,7 @@ async def chat_with_openai(
     allow_consultation: bool = True,
     cost_tracker: list | None = None,
     execution_context: dict | None = None,
+    autonomous_review: bool = False,
 ) -> tuple[str, dict[str, Any], str]:
     root_call = cost_tracker is None
     if cost_tracker is None:
@@ -80,7 +81,7 @@ async def chat_with_openai(
     previous = (await db.scalars(select(AuditEvent).where(AuditEvent.action == "employee_decision_report", AuditEvent.actor_id == agent_slug).order_by(AuditEvent.created_at.desc()).limit(5))).all()
     if previous:
         messages.insert(2, {"role": "user", "content": "Previous recommendations, not verified outcomes: " + json.dumps([x.detail_json for x in previous], default=str)[:10000]})
-    if agent_slug == "marketing" and re.search(r"budget|spend|advertis|campaign|target", question, re.I):
+    if not autonomous_review and agent_slug == "marketing" and re.search(r"budget|spend|advertis|campaign|target", question, re.I):
         from app.services.ai.commercial_plan import plan_campaign, scenario_reach
         from app.services.marketing.competitor_research import list_competitor_findings
         match = re.search(r"£\s*(\d+(?:\.\d{1,2})?)", question)
@@ -95,7 +96,7 @@ async def chat_with_openai(
             plan["stored_competitors"] = []
         tool_data["hypothetical_campaign_plan"] = plan
         messages.insert(2, {"role": "user", "content": "Calculated hypothetical campaign plan, not authorisation: " + json.dumps(plan, default=str)})
-    if allow_consultation and agent_slug == "marketing" and re.search(r"\b(?:consult|ask|check with|speak to)\s+Arthur\b", question, re.I):
+    if not autonomous_review and allow_consultation and agent_slug == "marketing" and re.search(r"\b(?:consult|ask|check with|speak to)\s+Arthur\b", question, re.I):
         consulted = True
         try:
             from app.models.agents import AgentProfile
@@ -116,11 +117,13 @@ async def chat_with_openai(
     total_completion = 0
 
     async with httpx.AsyncClient(timeout=60.0) as client:
-        for step in range(8):
+        for step in range(1 if autonomous_review else 8):
             ok, msg = await check_spend_allowed(db)
             if not ok:
                 raise RuntimeError(msg)
             specs = [spec for spec in OPENAI_TOOL_SPECS if allowed_tool(agent_slug, spec.get("function", {}).get("name")) and (execution_context is not None or spec.get("function", {}).get("name") not in {"queue_employee_work", "employee_work_status"})] + ([consultation_spec] if allow_consultation and not consulted else [])
+            if autonomous_review:
+                specs = []  # Scheduled reasoning receives evidence only; no callable actions.
             try:
                 payload = await request_response(client, settings.openai_api_key, model, messages, specs)
             except httpx.HTTPStatusError as exc:
@@ -145,7 +148,9 @@ async def chat_with_openai(
             messages.extend(output_items)
             for call in tool_calls:
                 name = call["function"]["name"]
-                if name == "consult_colleague":
+                if autonomous_review:
+                    result = {"error": "Scheduled review cannot execute tools"}
+                elif name == "consult_colleague":
                     result = {"error": "Consultation unavailable or already used"}
                     if allow_consultation and not consulted:
                         consulted = True
