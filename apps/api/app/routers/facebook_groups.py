@@ -2,7 +2,7 @@ from datetime import date, datetime, timedelta, UTC
 from typing import Annotated
 from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth import get_current_admin, get_current_admin_writer
@@ -44,6 +44,17 @@ class GroupIn(BaseModel):
     rules_review_interval_days: int = Field(default=30, ge=1, le=365)
     last_activity_check: date | None = None
     notes: str | None = None
+
+    @field_validator("permitted_days")
+    @classmethod
+    def validate_permitted_days(cls, value: str | None) -> str | None:
+        if not value:
+            return None
+        valid = {"monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"}
+        days = [part.strip().lower() for part in value.split(",")]
+        if not all(day in valid for day in days):
+            raise ValueError("Use comma-separated weekday names, e.g. Monday,Friday")
+        return ",".join(dict.fromkeys(days))
 
 class PostIn(BaseModel):
     post_reference: str | None = None
@@ -102,7 +113,8 @@ async def summary(db: Annotated[AsyncSession, Depends(get_db)], _: Annotated[Use
     total=await db.scalar(select(func.count()).select_from(FacebookGroup)) or 0
     counts={s:int(await db.scalar(select(func.count()).select_from(FacebookGroup).where(FacebookGroup.status==s)) or 0) for s in STATUSES}
     eligible=await eligible_groups(db,today)
-    stale=await db.scalar(select(func.count()).select_from(FacebookGroup).where(FacebookGroup.rules_verified_at.is_not(None),FacebookGroup.rules_verified_at < today-timedelta(days=30))) or 0
+    dated=(await db.execute(select(FacebookGroup.rules_verified_at,FacebookGroup.rules_review_interval_days))).all()
+    stale=sum(1 for verified, interval in dated if verified is None or today > verified + timedelta(days=interval or 30))
     return {"total":int(total),**counts,"today_eligible":len(eligible),"rules_recheck":int(stale)}
 
 @router.get("/eligible-today")
