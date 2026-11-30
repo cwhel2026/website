@@ -2,7 +2,7 @@ from datetime import date, datetime, timedelta, UTC
 from typing import Annotated
 from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, HttpUrl
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth import get_current_admin, get_current_admin_writer
@@ -55,6 +55,36 @@ class GroupIn(BaseModel):
         if not all(day in valid for day in days):
             raise ValueError("Use comma-separated weekday names, e.g. Monday,Friday")
         return ",".join(dict.fromkeys(days))
+
+class GroupImportItem(BaseModel):
+    name: str = Field(min_length=2, max_length=255)
+    facebook_url: str = Field(min_length=10, max_length=500)
+    area: str | None = None
+    town: str | None = None
+    village: str | None = None
+    county: str | None = None
+    postcode_area: str | None = None
+    member_count: int | None = Field(default=None, ge=0)
+    category: str = "community"
+    privacy_status: str = "unknown"
+    description: str | None = None
+    source_evidence: str | None = None
+    notes: str | None = None
+
+    @field_validator("facebook_url")
+    @classmethod
+    def validate_facebook_url(cls, value: str) -> str:
+        from urllib.parse import urlparse
+        parsed = urlparse(value.strip())
+        host = (parsed.hostname or "").lower()
+        if parsed.scheme != "https" or host not in {"facebook.com", "www.facebook.com", "m.facebook.com"}:
+            raise ValueError("A public https://facebook.com/groups/... URL is required")
+        if not parsed.path.startswith("/groups/") or len(parsed.path.strip("/").split("/")) < 2:
+            raise ValueError("A specific Facebook group URL is required")
+        return "https://www.facebook.com" + parsed.path.rstrip("/")
+
+class GroupBulkImport(BaseModel):
+    groups: list[GroupImportItem] = Field(min_length=1, max_length=250)
 
 class PostIn(BaseModel):
     post_reference: str | None = None
@@ -146,6 +176,29 @@ async def get_group(group_id: UUID,db: Annotated[AsyncSession, Depends(get_db)],
     if not g: raise HTTPException(404,"Group not found")
     posts=(await db.execute(select(FacebookGroupPost).where(FacebookGroupPost.group_id==group_id).order_by(FacebookGroupPost.posted_at.desc()).limit(50))).scalars().all()
     return {**serialise(g),"posting_history":[{"id":str(p.id),"posted_at":p.posted_at.isoformat(),"status":p.status,"post_reference":p.post_reference,"notes":p.notes,"result_notes":p.result_notes} for p in posts]}
+
+@router.post("/import")
+async def import_groups(body: GroupBulkImport, db: Annotated[AsyncSession, Depends(get_db)],
+                        _: Annotated[User, Depends(get_current_admin_writer)]) -> dict:
+    """Import public group leads without claiming their posting rules were verified."""
+    existing = (await db.execute(select(FacebookGroup.facebook_url))).scalars().all()
+    known = {url.lower().rstrip("/") for url in existing}
+    created, duplicates = [], []
+    for item in body.groups:
+        canonical = item.facebook_url.lower().rstrip("/")
+        if canonical in known:
+            duplicates.append(item.facebook_url)
+            continue
+        fields = item.model_dump()
+        group = FacebookGroup(**fields, status="needs_verification", rules_verified_at=None)
+        db.add(group)
+        await db.flush()
+        created.append({"id": str(group.id), "name": group.name, "facebook_url": group.facebook_url})
+        known.add(canonical)
+    await db.commit()
+    return {"imported": len(created), "skipped_duplicates": len(duplicates),
+            "groups": created, "duplicate_urls": duplicates,
+            "note": "All imported groups require manual advertising and Page-sharing rule verification before eligibility."}
 
 @router.post("")
 async def create_group(body: GroupIn,db: Annotated[AsyncSession, Depends(get_db)],_: Annotated[User, Depends(get_current_admin_writer)]) -> dict:
