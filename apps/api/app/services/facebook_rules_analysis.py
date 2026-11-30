@@ -7,13 +7,13 @@ EXPLICIT_BANS = [
     r"(?:business|commercial|promotional|advertising|advertisement) posts? (?:are )?(?:not allowed|prohibited|banned)",
     r"no (?:external )?links?",
 ]
-DAY_TEXT = r"\\b(" + "|".join(DAYS) + r")s?\\b"
+DAY_TEXT = r"\b(" + "|".join(DAYS) + r")s?\b"
 
 def rule_suggestions(text: str) -> dict:
     """Extract hints from voluntarily supplied rule text, not private Facebook data."""
     if not text or not text.strip():
         raise ValueError("Paste the group rules to analyse")
-    cleaned = re.sub(r"\\s+", " ", text).strip()[:12000]
+    cleaned = re.sub(r"\s+", " ", text).strip()[:12000]
     lowered = cleaned.lower()
     found_days = sorted(set(re.findall(DAY_TEXT, lowered)), key=DAYS.index)
     frequency = None
@@ -21,7 +21,7 @@ def rule_suggestions(text: str) -> dict:
         frequency = 7
     if re.search(r"once (?:every|per) (?:month|30 days)|monthly limit", lowered):
         frequency = 30
-    for match in re.finditer(r"(?:every|once per) (\\d{1,3}) days", lowered):
+    for match in re.finditer(r"(?:every|once per) (\d{1,3}) days", lowered):
         frequency = int(match.group(1))
     frequency = frequency if frequency and frequency <= 365 else None
     ban_business = bool(re.search(EXPLICIT_BANS[0] + "|" + EXPLICIT_BANS[1], lowered))
