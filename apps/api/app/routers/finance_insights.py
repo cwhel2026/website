@@ -306,3 +306,12 @@ async def list_revenue_objectives(
 ) -> dict:
     from app.services.ai.revenue_objectives import read_objectives
     return await read_objectives(db)
+
+
+@router.get("/payment-reserves")
+async def payment_reserves(
+    db: Annotated[AsyncSession, Depends(get_db)],
+    _: Annotated[User, Depends(get_current_admin)],
+) -> dict:
+    from app.services.finance.payment_reserves import payment_reserve_review
+    return await payment_reserve_review(db)
