@@ -24,6 +24,7 @@ celery_app.conf.update(
     result_expires=86400,
     broker_connection_retry_on_startup=True,
     beat_schedule={
+        "employee-accountability": {"task": "rmd.employee_accountability", "schedule": crontab(hour=7, minute=10), "options": {"expires": 1800}},
         "employee-work": {"task": "rmd.employee_work", "schedule": crontab(minute="*/5"), "options": {"expires": 240}},
         "scheduler-heartbeat": {
             "task": "rmd.scheduler_heartbeat",
