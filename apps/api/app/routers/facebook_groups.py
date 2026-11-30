@@ -9,6 +9,9 @@ from app.auth import get_current_admin, get_current_admin_writer
 from app.database import get_db
 from app.models.facebook_groups import FacebookGroup, FacebookGroupPost, FacebookGroupRuleHistory
 from app.models.user import User
+from app.services.facebook_group_discovery import REGIONS, CATEGORIES, discover, group_url
+import httpx
+import os
 
 router = APIRouter(prefix="/marketing/facebook-groups", tags=["facebook-groups"])
 STATUSES = {"ready_to_post","day_specific","conditional","needs_verification","do_not_post"}
@@ -74,14 +77,10 @@ class GroupImportItem(BaseModel):
     @field_validator("facebook_url")
     @classmethod
     def validate_facebook_url(cls, value: str) -> str:
-        from urllib.parse import urlparse
-        parsed = urlparse(value.strip())
-        host = (parsed.hostname or "").lower()
-        if parsed.scheme != "https" or host not in {"facebook.com", "www.facebook.com", "m.facebook.com"}:
-            raise ValueError("A public https://facebook.com/groups/... URL is required")
-        if not parsed.path.startswith("/groups/") or len(parsed.path.strip("/").split("/")) < 2:
+        canonical = group_url(value.strip())
+        if not canonical:
             raise ValueError("A specific Facebook group URL is required")
-        return "https://www.facebook.com" + parsed.path.rstrip("/")
+        return canonical
 
 class GroupBulkImport(BaseModel):
     groups: list[GroupImportItem] = Field(min_length=1, max_length=250)
@@ -169,6 +168,29 @@ async def eligible_groups(db: AsyncSession, day: date):
 async def ai_today(db: Annotated[AsyncSession, Depends(get_db)], _: Annotated[User, Depends(get_current_admin)]) -> dict:
     rows=await eligible_groups(db,date.today())
     return {"answer":"Today's Facebook posting list","groups":[{"id":str(g.id),"name":g.name,"town":g.town,"members":g.member_count,"status":g.status,"url":g.facebook_url,"rules":g.terms_summary} for g in rows]}
+
+@router.get("/discovery/coverage")
+async def discovery_coverage(db: Annotated[AsyncSession, Depends(get_db)], _: Annotated[User, Depends(get_current_admin)]) -> dict:
+    rows = (await db.execute(select(FacebookGroup.area, FacebookGroup.town, FacebookGroup.category, func.count()).group_by(FacebookGroup.area, FacebookGroup.town, FacebookGroup.category))).all()
+    counts = {(area, town, category): count for area, town, category, count in rows}
+    targets = [{"area": area, "town": town, "category": category, "known_groups": counts.get((area, town, category), 0)} for area, towns in REGIONS.items() for town in towns for category in CATEGORIES]
+    return {"configured": bool(os.getenv("BRAVE_SEARCH_API_KEY")), "regions": REGIONS, "categories": CATEGORIES, "targets": sorted(targets, key=lambda item: item["known_groups"])}
+
+class DiscoveryRequest(BaseModel):
+    area: str
+    town: str
+    category: str
+
+@router.post("/discovery/scan")
+async def scan_groups(body: DiscoveryRequest, _: Annotated[User, Depends(get_current_admin_writer)]) -> dict:
+    try:
+        return await discover(body.area, body.town, body.category)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(503, str(exc)) from exc
+    except httpx.HTTPError as exc:
+        raise HTTPException(502, "Public search provider unavailable") from exc
 
 @router.get("/{group_id}")
 async def get_group(group_id: UUID,db: Annotated[AsyncSession, Depends(get_db)],_: Annotated[User, Depends(get_current_admin)]) -> dict:
