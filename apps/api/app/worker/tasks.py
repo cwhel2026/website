@@ -671,3 +671,55 @@ def employee_work():
             return await run_next_owner_task(db)
 
     return asyncio.run(run())
+
+
+@celery_app.task(name="rmd.facebook_group_discovery", bind=True)
+def facebook_group_discovery(self) -> dict:
+    """Perform at most three public searches per day, never posting to Facebook."""
+    import os
+    if os.getenv("FACEBOOK_SCAN_ENABLED", "true").lower() not in {"1", "true", "yes"}:
+        return {"status": "disabled"}
+    if not os.getenv("BRAVE_SEARCH_API_KEY"):
+        return {"status": "not_configured"}
+    from app.database import SessionLocal as AsyncSessionLocal
+    from app.services.facebook_group_scan_orchestrator import scan_and_import
+
+    async def _run():
+        async with AsyncSessionLocal() as db:
+            return await scan_and_import(db, max_scans=3)
+
+    return asyncio.run(_run())
+
+
+@celery_app.task(name="rmd.facebook_group_posting_brief", bind=True)
+def facebook_group_posting_brief(self) -> dict:
+    """Daily manual sharing suggestions from explicitly verified, current rules."""
+    from app.database import SessionLocal as AsyncSessionLocal
+    from app.services.facebook_group_marketing import today_posting_list
+    from app.services.notifications.outbox import enqueue_notification
+
+    async def _run():
+        async with AsyncSessionLocal() as db:
+            plan = await today_posting_list(db)
+            groups = plan["groups"]
+            if not groups:
+                return {"count": 0, "queued": False}
+            lines = [
+                f"• {g['name']} ({g['town'] or g['area'] or 'North West'})\n"
+                f"{g['facebook_url']}"
+                for g in groups[:12]
+            ]
+            body = (
+                f"{len(groups)} verified groups available for manual sharing today.\n"
+                "Check each group's current rules again before posting.\n\n"
+                + "\n\n".join(lines)
+                + "\n\nDashboard: /dashboard/marketing/facebook-groups"
+            )
+            await enqueue_notification(
+                db, channel="telegram", title="Facebook groups you can post in today",
+                body=body[:3800], category="facebook_groups",
+                dedupe_key=f"facebook-groups-brief:{datetime.now(UTC).date().isoformat()}",
+            )
+            await db.commit()
+            return {"count": len(groups), "queued": True}
+    return asyncio.run(_run())
