@@ -88,7 +88,7 @@ async def execute_work(db, task):
         db.add(campaign)
         await db.flush()
         return {"kind": kind, "campaign_id": str(campaign.id), "summary": f"Saved campaign draft: £{total} proposed over seven days. Financial verification and launch approval remain outstanding.", "plan": plan, "evidence": evidence, "external_actions": False}
-    names = ("finance_summary", "finance_cashflow", "finance_tax_reserves", "pricing_profile") if kind == "finance_review" else ("jobs_next_week", "wash_pending_coat", "rain_risk_coating", "quotations_awaiting", "marketing_capacity")
+    names = ("completed_job_cost_evidence", "finance_summary", "finance_cashflow", "finance_tax_reserves", "pricing_profile") if kind == "finance_review" else ("commercial_pipeline_evidence", "jobs_next_week", "wash_pending_coat", "rain_risk_coating", "quotations_awaiting", "marketing_capacity")
     evidence = await collect_evidence(db, names)
     return {"kind": kind, "summary": "Saved financial evidence review; estimates require reconciliation." if kind == "finance_review" else "Saved operations evidence review; weather, travel and seven-day coating dates require booking validation.", "evidence": evidence, "external_actions": False}
 
