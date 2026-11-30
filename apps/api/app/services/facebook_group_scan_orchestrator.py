@@ -7,9 +7,7 @@ from app.models.facebook_groups import FacebookGroup
 from app.services.facebook_group_discovery import CATEGORIES, REGIONS, discover, group_url
 from app.services.facebook_scan_budget import budget_status
 
-# Scan uncovered local areas first; return to previously scanned areas after 30 days.
-PRIORITY = ["West Lancashire", "Preston and South Ribble", "Chorley", "Fylde and Wyre", "East Lancashire", "Merseyside", "Greater Manchester"]
-
+# Equal regional coverage.
 async def ranked_targets(db: AsyncSession, *, limit: int = 15) -> list[dict]:
     counts = (await db.execute(
         select(FacebookGroup.area, FacebookGroup.town, FacebookGroup.category, func.count())
@@ -23,7 +21,7 @@ async def ranked_targets(db: AsyncSession, *, limit: int = 15) -> list[dict]:
     last_runs = {(a, t, c): v for a, t, c, v in attempts}
     now = datetime.now(UTC)
     targets = []
-    for area in PRIORITY:
+    for area in sorted(REGIONS):
         for town in REGIONS[area]:
             for category in CATEGORIES:
                 key = (area, town, category)
@@ -32,12 +30,18 @@ async def ranked_targets(db: AsyncSession, *, limit: int = 15) -> list[dict]:
                     last = last.replace(tzinfo=UTC)
                 age = (now - last).days if last else None
                 score = 100 if last is None else min(70, max(0, age or 0))
-                score += max(0, 15 - 5 * known.get(key, 0))
-                score += (len(PRIORITY) - PRIORITY.index(area)) * 2
                 targets.append({"area": area, "town": town, "category": category,
                                 "known_groups": known.get(key, 0), "last_scan": last.isoformat() if last else None,
                                 "priority": score, "due": last is None or now - last >= timedelta(days=30)})
-    targets.sort(key=lambda t: (-t["priority"], t["area"], t["town"], t["category"]))
+    targets.sort(key=lambda t: (not t["due"], t["last_scan"] or "", t["category"], t["town"]))
+    queues = {area: [t for t in targets if t["area"] == area] for area in sorted(REGIONS)}
+    ordered = []
+    while any(queues.values()):
+        available = [q for q in queues.values() if q]
+        available.sort(key=lambda q: (not q[0]["due"], q[0]["last_scan"] or ""))
+        for q in available:
+            ordered.append(q.pop(0))
+    targets = ordered
     return targets[:limit]
 
 async def scan_and_import(db: AsyncSession, *, max_scans: int = 3) -> dict:
