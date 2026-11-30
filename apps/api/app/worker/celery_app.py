@@ -94,6 +94,8 @@ celery_app.conf.update(
             "task": "rmd.marketing_organic_sync",
             "schedule": crontab(minute=45, hour="*/3"),
         },
+        "facebook-group-discovery-daily": {"task": "rmd.facebook_group_discovery", "schedule": crontab(minute=10, hour=5), "options": {"expires": 1800}},
+        "facebook-group-posting-brief": {"task": "rmd.facebook_group_posting_brief", "schedule": crontab(minute=35, hour=6), "options": {"expires": 1800}},
         "purge-quote-photos": {
             "task": "rmd.purge_quote_photos",
             "schedule": crontab(minute=10, hour=3),
