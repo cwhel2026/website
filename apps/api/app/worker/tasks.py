@@ -702,7 +702,14 @@ def facebook_group_discovery(self) -> dict:
                 FacebookGroup.created_at >= datetime.now(UTC)-timedelta(hours=24)
             ).order_by(FacebookGroup.created_at.desc()).limit(15))).all()
             body = f"Imported: {sum(r.get('imported', 0) for r in results)}\nRules reviewed: {research['reviewed']}\nPublic candidates: {research['public_candidates']}\nManual review: {research['manual_review']}\n"
-            body += "\n".join(f"{g.name}: {g.facebook_url}" for g in groups)
+            from collections import Counter
+            rejected, regions = Counter(), Counter()
+            for result in results:
+                rejected.update(result.get("rejected", {}))
+                regions.update(result.get("regions", {}))
+            body += f"Rejected results: {sum(rejected.values())}\\nIndexed rule leads: {research.get('indexed_leads', 0)}\\n"
+            body += "Regional imports: " + (", ".join(f"{k}: {v}" for k, v in sorted(regions.items())) or "None") + "\\n"
+            body += "\\n".join(f"{g.name} ({g.town}): {g.facebook_url}" for g in groups)
             await enqueue_notification(db, channel="telegram", title="Facebook discovery daily report",
                 body=body[:3800], category="facebook_groups",
                 dedupe_key=f"facebook-discovery:{datetime.now(UTC).date().isoformat()}")
