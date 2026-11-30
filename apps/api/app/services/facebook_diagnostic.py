@@ -17,6 +17,9 @@ async def facebook_diagnostic(db: AsyncSession) -> dict:
     budget = await budget_status()
     targets = await ranked_targets(db, limit=5)
     last = await db.scalar(select(FacebookScanAttempt).order_by(FacebookScanAttempt.started_at.desc()).limit(1))
+    from app.services.worker_health import worker_health
+    health = await worker_health(db, broker_ping=None)
+    schedules = [s for s in health["schedules"] if s["task_name"] == "facebook_group_discovery"]
     return {
         "UK time": datetime.now(ZoneInfo("Europe/London")).isoformat(timespec="minutes"),
         "Groups discovered": total,
@@ -27,7 +30,8 @@ async def facebook_diagnostic(db: AsyncSession) -> dict:
         "Local monthly quota": budget,
         "Last search": {"time": last.started_at.isoformat(), "town": last.town, "status": last.status, "results": last.result_count} if last else "No attempts recorded",
         "Priority towns": [f"{t['town']} / {t['category']}" for t in targets],
-        "Worker": "Not independently probed; API configuration does not establish worker health",
+        "Worker scheduler": health["scheduler"],
+        "Discovery schedule": [{k: s[k] for k in ("status", "next_run_at", "last_success_at", "last_failure_at")} for s in schedules],
         "Provider connectivity": "Not tested; no paid searches made",
         "AI usage": "None",
     }
