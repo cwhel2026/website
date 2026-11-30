@@ -290,8 +290,9 @@ async def posting_performance(db: Annotated[AsyncSession, Depends(get_db)],
         .group_by(FacebookGroup.id, FacebookGroup.name, FacebookGroup.town)
         .order_by(func.count(FacebookGroupPost.id).desc()).limit(20)
     )).all()
+    total_posts = await db.scalar(select(func.count(FacebookGroupPost.id)).where(FacebookGroupPost.posted_at >= since, FacebookGroupPost.status == "posted")) or 0
     return {"period_days": 30,
-            "posts_recorded": sum(int(row[3]) for row in rows),
+            "posts_recorded": int(total_posts),
             "groups": [{"id": str(row[0]), "name": row[1], "town": row[2], "posts": int(row[3])} for row in rows],
             "enquiries_attributed": None, "bookings_attributed": None, "revenue_attributed": None,
             "note": "Posting history is recorded; group-level enquiry, booking and revenue attribution is not yet connected."}
@@ -363,5 +364,11 @@ async def record_post(group_id: UUID,body: PostIn,db: Annotated[AsyncSession, De
         raise HTTPException(409,"Current rule evidence is required")
     if g.permitted_days and date.today().strftime("%A").lower() not in g.permitted_days.split(","):
         raise HTTPException(409,"Posting is not permitted today")
+    if g.max_post_frequency_days:
+        last = await db.scalar(select(func.max(FacebookGroupPost.posted_at)).where(FacebookGroupPost.group_id == group_id, FacebookGroupPost.status == "posted"))
+        if last and datetime.now(UTC) < last + timedelta(days=g.max_post_frequency_days):
+            raise HTTPException(409,"Posting frequency limit has not elapsed")
+    if body.status != "posted":
+        raise HTTPException(422,"Use this endpoint only to record a completed manual post")
     row=FacebookGroupPost(group_id=group_id,posted_at=body.posted_at or datetime.now(UTC),posted_by=user.id,status=body.status,post_reference=body.post_reference,notes=body.notes,result_notes=body.result_notes)
     db.add(row); await db.commit(); return {"ok":True,"id":str(row.id)}
