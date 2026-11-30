@@ -51,10 +51,13 @@ async def scan_and_import(db: AsyncSession, *, max_scans: int = 3) -> dict:
     targets = await ranked_targets(db, limit=40)
     attempts = min(max(0, max_scans), 5, budget["remaining"])
     scanned, added, errors = 0, 0, []
+    rejected, regions = {}, {}
     for target in [row for row in targets if row["due"]][:attempts]:
         try:
             found = await discover(target["area"], target["town"], target["category"])
             scanned += 1
+            for reason, count in found.get("rejected", {}).items():
+                rejected[reason] = rejected.get(reason, 0) + count
             for candidate in found["groups"]:
                 url = group_url(candidate["facebook_url"])
                 if url is None:
@@ -72,6 +75,7 @@ async def scan_and_import(db: AsyncSession, *, max_scans: int = 3) -> dict:
                 # Flush to make duplicate checks work inside this transaction.
                 await db.flush()
                 added += 1
+                regions[target["area"]] = regions.get(target["area"], 0) + 1
             await db.commit()
         except Exception as exc:
             await db.rollback()
@@ -79,4 +83,4 @@ async def scan_and_import(db: AsyncSession, *, max_scans: int = 3) -> dict:
             errors.append({"town": target["town"], "category": target["category"],
                            "error": type(exc).__name__})
     return {"status": "completed" if not errors else "partial", "searches": scanned,
-            "imported": added, "errors": errors, "budget": await budget_status()}
+            "imported": added, "rejected": rejected, "regions": regions, "errors": errors, "budget": await budget_status()}
