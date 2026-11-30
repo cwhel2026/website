@@ -47,7 +47,9 @@ async def run_territory_research(
 ) -> dict:
     policy = await get_or_create_budget_policy(db)
     spent = await _research_spend_today(db)
-    if policy.research_api_daily_limit_gbp > 0 and spent >= policy.research_api_daily_limit_gbp:
+    if use_google_places and (policy.research_api_daily_limit_gbp <= 0 or spent >= policy.research_api_daily_limit_gbp):
+        use_google_places = False
+    if not any((use_google_places, use_companies_house, use_osm)):
         return {"ok": False, "message": "Daily research API budget exhausted", "spent_gbp": float(spent)}
 
     territory = await db.get(Territory, territory_id)
@@ -56,13 +58,16 @@ async def run_territory_research(
 
     lat = getattr(territory, "centroid_lat", None)
     lon = getattr(territory, "centroid_lon", None)
-    if lat is None:
-        lat, lon = 53.75, -2.7
+    if lat is None or lon is None:
+        use_osm = False
+        use_google_places = False
+    if not any((use_google_places, use_companies_house, use_osm)):
+        return {"ok": False, "message": "No configured research source for territory"}
 
     sources: dict = {}
     imported = 0
     cost_gbp = Decimal("0")
-    ch_q = f"{category} {territory.name}"
+    ch_q = f"{category.replace(chr(95), chr(32))} {territory.name}"
 
     if use_companies_house:
         ch = await search_companies_house(db, query=ch_q, limit=15)
@@ -107,8 +112,8 @@ async def run_territory_research(
                     opportunity_category=category,
                     lead_score=score,
                     evidence_json=item,
-                    lawful_basis="legitimate_interest",
-                    is_corporate_subscriber=True,
+                    lawful_basis=None,
+                    is_corporate_subscriber=None,
                 )
                 db.add(prospect)
                 imported += 1
@@ -148,26 +153,28 @@ async def run_territory_research(
                         opportunity_category=category,
                         lead_score=score,
                         evidence_json={**item, "note": "Physical feature; responsible organisation not verified"},
-                        lawful_basis="legitimate_interest",
-                        is_corporate_subscriber=True,
+                        lawful_basis=None,
+                        is_corporate_subscriber=None,
                     )
                 )
                 imported += 1
 
+    successful = any(source.get("ok") for source in sources.values())
     run = MarketingProspectResearchRun(
         territory_id=territory_id,
         category=category,
         sources_json=sources,
         imported_count=imported,
         api_cost_estimate_gbp=cost_gbp,
-        status="completed",
+        status="completed" if successful else "failed",
         detail_json={"places_query": places_query},
     )
     db.add(run)
     await db.flush()
     return {
-        "ok": True,
+        "ok": successful,
         "imported": imported,
+        "message": "Research completed" if successful else "All research sources unavailable",
         "api_cost_estimate_gbp": float(cost_gbp),
         "run_id": str(run.id),
         "sources": list(sources.keys()),

@@ -517,22 +517,30 @@ def marketing_prospect_research(self) -> dict:
         from app.database import SessionLocal as AsyncSessionLocal
         from app.models.territory import Territory
         from app.services.marketing.research.prospect_orchestrator import run_territory_research
+        from app.models.marketing_ops import MarketingProspectResearchRun
+        from sqlalchemy import func
+        from app.services.marketing.prospect_categories import PROSPECT_VERTICALS, vertical_places_queries
+        from app.services.notifications.outbox import enqueue_notification
 
         async def _run():
             async with AsyncSessionLocal() as adb:
                 terr = (
                     await adb.execute(
-                        select(Territory).where(Territory.is_active.is_(True)).order_by(Territory.code).limit(1)
+                        select(Territory).where(Territory.is_active.is_(True)).order_by(select(func.max(MarketingProspectResearchRun.ran_at)).where(MarketingProspectResearchRun.territory_id == Territory.id).correlate(Territory).scalar_subquery().asc().nulls_first(), Territory.code).limit(1)
                     )
                 ).scalar_one_or_none()
                 if terr is None:
                     return {"ok": False, "message": "No active territory"}
-                return await run_territory_research(
-                    adb,
-                    territory_id=terr.id,
-                    category="commercial_surface",
-                    places_query=f"car park {terr.name}",
-                )
+                previous = (await adb.scalars(select(MarketingProspectResearchRun.category).where(MarketingProspectResearchRun.territory_id == terr.id).order_by(MarketingProspectResearchRun.ran_at.desc()).limit(1))).first()
+                categories = list(PROSPECT_VERTICALS)
+                category = categories[(categories.index(previous) + 1) % len(categories)] if previous in categories else categories[0]
+                detail = await run_territory_research(adb, territory_id=terr.id, category=category,
+                    places_query=vertical_places_queries(category, terr.name)[0], use_google_places=False)
+                await enqueue_notification(adb, channel="telegram", title="Olivia: commercial research",
+                    body=f"Area: {terr.name}\nSector: {category}\nImported: {detail.get('imported', 0)}\nOutcome: {detail.get('message', 'Research attempted; review source results and verify contacts.')}",
+                    category="commercial_research", dedupe_key=f"commercial-research:{datetime.now(UTC).date()}")
+                await adb.commit()
+                return detail
 
         detail = asyncio.run(_run())
         finish_run(session, run, status=JobRunStatus.SUCCEEDED, detail=detail)
@@ -750,4 +758,26 @@ def facebook_group_posting_brief(self) -> dict:
             )
             await db.commit()
             return {"count": len(groups), "queued": True}
+    return asyncio.run(_run())
+
+
+@celery_app.task(name="rmd.employee_accountability", bind=True)
+def employee_accountability(self):
+    from app.database import SessionLocal as AsyncSessionLocal
+    from app.services.ai.accountability import accountability_snapshot, queue_daily_reviews
+    from app.services.notifications.outbox import enqueue_notification
+
+    async def _run():
+        async with AsyncSessionLocal() as db:
+            queued = await queue_daily_reviews(db)
+            rows = await accountability_snapshot(db)
+            lines = []
+            for row in rows:
+                counts = row["tasks_created_last_7_days"]
+                lines.append(f"{row['name']} ({'active' if row['enabled'] else 'paused or unavailable'}): {row['responsibility']}\nCompleted: {counts['completed']} | Failed: {counts['failed']} | Queued: {counts['queued']} | Awaiting approval: {counts['awaiting_approval']}")
+            await enqueue_notification(db, channel="telegram", title="Employee accountability (7-day task cohort)",
+                body="\n\n".join(lines), category="employee_accountability",
+                dedupe_key=f"employee-accountability:{datetime.now(UTC).date()}")
+            await db.commit()
+            return {"employees": len(rows), "reviews_queued": queued}
     return asyncio.run(_run())

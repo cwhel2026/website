@@ -1,4 +1,5 @@
 from typing import Annotated
+from uuid import UUID
 
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -251,3 +252,66 @@ async def payment_candidates(
             "local_confirmation_allowed": len(candidates) == 1 and txn.source != SyncSource.FREEAGENT and not candidates[0].freeagent_id and not candidates[0].freeagent_url,
         })
     return {"transactions": results, "limit": 100, "basis": "Exact outstanding amount and invoice date only; suggestions are not verified payments."}
+
+
+@router.get("/employee-accountability")
+async def employee_accountability(
+    db: Annotated[AsyncSession, Depends(get_db)],
+    _: Annotated[User, Depends(get_current_admin)],
+) -> dict:
+    from app.services.ai.accountability import accountability_snapshot
+    return {"employees": await accountability_snapshot(db)}
+
+
+@router.get("/job-profitability/detail/{job_id}")
+async def job_profitability_detail(
+    job_id: UUID,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    _: Annotated[User, Depends(get_current_admin)],
+) -> dict:
+    from dataclasses import asdict
+    from fastapi import HTTPException
+    from app.services.finance.profitability import job_profitability as calculate
+    result = await calculate(db, job_id)
+    if result is None:
+        raise HTTPException(404, "Job not found")
+    return asdict(result)
+
+
+from pydantic import BaseModel, Field
+from decimal import Decimal
+from app.auth import get_current_admin_writer
+
+class RevenueObjectiveIn(BaseModel):
+    month: str = Field(pattern=r"^20[0-9]{2}-(0[1-9]|1[0-2])$")
+    target_gbp: Decimal = Field(gt=0, le=10000000, decimal_places=2)
+
+@router.post("/revenue-objectives")
+async def save_revenue_objective(
+    body: RevenueObjectiveIn,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    user: Annotated[User, Depends(get_current_admin_writer)],
+) -> dict:
+    from app.services.audit import record_audit
+    await record_audit(db, actor_type="user", actor_id=str(user.id),
+        action="revenue_objective_set", entity_type="revenue_objective",
+        detail={"month": body.month, "target_gbp": str(body.target_gbp)})
+    await db.commit()
+    return {"month": body.month, "target_gbp": str(body.target_gbp), "authorised_spend_gbp": "0"}
+
+@router.get("/revenue-objectives")
+async def list_revenue_objectives(
+    db: Annotated[AsyncSession, Depends(get_db)],
+    _: Annotated[User, Depends(get_current_admin)],
+) -> dict:
+    from app.services.ai.revenue_objectives import read_objectives
+    return await read_objectives(db)
+
+
+@router.get("/payment-reserves")
+async def payment_reserves(
+    db: Annotated[AsyncSession, Depends(get_db)],
+    _: Annotated[User, Depends(get_current_admin)],
+) -> dict:
+    from app.services.finance.payment_reserves import payment_reserve_review
+    return await payment_reserve_review(db)

@@ -278,6 +278,9 @@ async def list_commercial_prospects(
             "outreach_status": p.outreach_status.value,
             "pipeline_stage": p.pipeline_stage.value,
             "priority_score": p.priority_score,
+            "contact_email": p.contact_email,
+            "contact_reviewed": bool((p.evidence_json or {}).get("contact_verification")),
+            "source_url": p.source_url,
             "opt_out": p.opt_out,
         }
         for p in rows
@@ -782,3 +785,39 @@ async def growth_engine_history(
         ],
         "source": "persisted_owner_requested_drafts",
     }
+
+
+class ContactVerificationIn(BaseModel):
+    email: str = Field(max_length=320, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+    source_url: str = Field(max_length=500, pattern=r"^https://")
+    evidence_note: str = Field(min_length=20, max_length=2000)
+    corporate_subscriber_confirmed: bool
+    legitimate_interest_assessed: bool
+
+@router.post("/commercial-prospects/{prospect_id}/verify-contact")
+async def verify_commercial_contact(
+    prospect_id: UUID,
+    body: ContactVerificationIn,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    user: Annotated[User, Depends(get_current_admin_writer)],
+) -> dict:
+    from datetime import date
+    from app.models.marketing_ops import CommercialPipelineStage
+    prospect = await db.get(CommercialProspect, prospect_id, with_for_update=True)
+    if not prospect:
+        raise HTTPException(404, "Prospect not found")
+    if prospect.opt_out or not body.corporate_subscriber_confirmed or not body.legitimate_interest_assessed:
+        raise HTTPException(400, "Opt-out and compliance checks must be satisfied")
+    prospect.contact_email = body.email.strip().lower()
+    prospect.is_corporate_subscriber = True
+    prospect.lawful_basis = "legitimate_interest"
+    prospect.verified_on = date.today()
+    prospect.evidence_json = {**(prospect.evidence_json or {}), "contact_verification": {
+        "email": prospect.contact_email, "source_url": body.source_url,
+        "note": body.evidence_note, "reviewed_by": str(user.id), "date": date.today().isoformat(),
+    }}
+    if prospect.pipeline_stage in {CommercialPipelineStage.DISCOVERED, CommercialPipelineStage.RESEARCH_REQUIRED, CommercialPipelineStage.QUALIFIED}:
+        prospect.pipeline_stage = CommercialPipelineStage.CONTACT_VERIFIED
+    await record_audit(db, actor_type="user", actor_id=str(user.id), action="marketing.contact_verified", entity_id=prospect.id)
+    await db.commit()
+    return {"ok": True, "message": "Owner-reviewed contact recorded; no outreach sent."}

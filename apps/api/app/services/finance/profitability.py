@@ -25,6 +25,10 @@ class JobProfitability:
     estimated_costs_gbp: Decimal = Decimal('0')
     recorded_costs_ex_vat_gbp: Decimal = Decimal('0')
     unrecorded_labour_and_overheads: bool = True
+    recorded_cost_breakdown_gbp: dict | None = None
+    recorded_gross_cost_margin_gbp: Decimal | None = None
+    estimated_vs_recorded_cost_variance_gbp: Decimal | None = None
+    cost_basis: str = 'Gross recorded expenses; VAT recovery not assumed'
 
 
 @dataclass
@@ -60,6 +64,8 @@ async def job_profitability(db: AsyncSession, job_id: UUID) -> JobProfitability 
         .where(Expense.job_id == job_id)
     )
     recorded_costs_ex_vat = Decimal(str(cost_ex_vat or 0))
+    categories = (await db.execute(select(Expense.category, func.sum(Expense.amount_gbp)).where(Expense.job_id == job_id).group_by(Expense.category))).all()
+    breakdown = {category.value: str(amount) for category, amount in categories}
     # Estimated contribution already includes estimated costs. Do not deduct actual costs again.
     profit = contribution
     invoiced = await db.scalar(select(func.sum(Invoice.subtotal_ex_vat_gbp)).where(Invoice.job_id == job_id, Invoice.status.notin_([InvoiceStatus.DRAFT, InvoiceStatus.VOID])))
@@ -71,10 +77,13 @@ async def job_profitability(db: AsyncSession, job_id: UUID) -> JobProfitability 
         expenses_gbp=expenses,
         estimated_profit_gbp=profit,
         invoiced_net_gbp=net or Decimal('0'),
-        recorded_direct_cost_margin_gbp=net - recorded_costs_ex_vat if net is not None else None,
+        recorded_direct_cost_margin_gbp=net - expenses if net is not None else None,
         quote_revenue_ex_vat_gbp=quote_revenue_ex_vat,
         estimated_costs_gbp=quote_revenue_ex_vat - contribution if quote_revenue_ex_vat else Decimal("0"),
         recorded_costs_ex_vat_gbp=recorded_costs_ex_vat,
+        recorded_cost_breakdown_gbp=breakdown,
+        recorded_gross_cost_margin_gbp=net - expenses if net is not None else None,
+        estimated_vs_recorded_cost_variance_gbp=expenses - (quote_revenue_ex_vat - contribution) if quote_revenue_ex_vat else None,
     )
 
 
