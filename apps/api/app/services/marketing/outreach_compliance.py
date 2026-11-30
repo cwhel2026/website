@@ -4,11 +4,11 @@ from datetime import date, timedelta
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.marketing_ops import CommercialProspect, OutreachMessage, OutreachMessageStatus
+from app.models.marketing_ops import CommercialProspect, CommercialPipelineStage, MarketingEmailSuppression, OutreachMessage, OutreachMessageStatus
 
 
 def validate_outreach_eligibility(prospect: CommercialProspect) -> tuple[bool, str]:
-    if prospect.opt_out:
+    if prospect.opt_out or prospect.pipeline_stage == CommercialPipelineStage.DO_NOT_CONTACT:
         return False, "Prospect has opted out."
     if not prospect.contact_email or prospect.is_corporate_subscriber is not True:
         return False, "Verified corporate subscriber and contact email required."
@@ -46,6 +46,9 @@ async def create_outreach_draft(
     ok, reason = validate_outreach_eligibility(prospect)
     if not ok:
         return None, reason
+    suppressed = await db.scalar(select(MarketingEmailSuppression.id).where(MarketingEmailSuppression.email_normalized == prospect.contact_email.strip().lower()))
+    if suppressed is not None:
+        return None, "Recipient on suppression list."
     existing = await db.scalar(select(OutreachMessage).where(OutreachMessage.prospect_id == prospect.id, OutreachMessage.status.in_([OutreachMessageStatus.DRAFT, OutreachMessageStatus.PENDING_APPROVAL, OutreachMessageStatus.APPROVED, OutreachMessageStatus.SENT])).limit(1))
     if existing:
         return existing, "Existing outreach record; no duplicate draft created."
