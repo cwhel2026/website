@@ -14,7 +14,7 @@ from app.models.orchestration import AgentTask, TaskStatus
 from app.models.marketing import RegionalCampaign, CampaignStatus, AdPlatform
 from app.services.audit import record_audit
 
-WORK_ROLES = {"campaign": {"marketing", "personal_assistant"}, "finance_review": {"finance", "personal_assistant"}, "operations_review": {"personal_assistant"}}
+WORK_ROLES = {"marketing_review": {"marketing"}, "campaign": {"marketing", "personal_assistant"}, "finance_review": {"finance", "personal_assistant"}, "operations_review": {"personal_assistant"}}
 
 
 async def queue_work(db, *, agent_slug, chat_id, request_id, kind, brief, budget_gbp=None):
@@ -88,7 +88,10 @@ async def execute_work(db, task):
         db.add(campaign)
         await db.flush()
         return {"kind": kind, "campaign_id": str(campaign.id), "summary": f"Saved campaign draft: £{total} proposed over seven days. Financial verification and launch approval remain outstanding.", "plan": plan, "evidence": evidence, "external_actions": False}
-    names = ("completed_job_cost_evidence", "finance_summary", "finance_cashflow", "finance_tax_reserves", "pricing_profile") if kind == "finance_review" else ("commercial_pipeline_evidence", "jobs_next_week", "wash_pending_coat", "rain_risk_coating", "quotations_awaiting", "marketing_capacity")
+    if kind == "marketing_review":
+        evidence = await collect_evidence(db, ("revenue_objectives", "commercial_pipeline_evidence", "marketing_capacity", "marketing_attributed_performance", "marketing_budget_policy"))
+        return {"kind": kind, "summary": "Daily marketing evidence reviewed; inspect acquisition gaps and attribution before proposing spend.", "evidence": evidence, "external_actions": False}
+    names = ("revenue_objectives", "completed_job_cost_evidence", "finance_summary", "finance_cashflow", "finance_tax_reserves", "pricing_profile") if kind == "finance_review" else ("revenue_objectives", "commercial_pipeline_evidence", "jobs_next_week", "wash_pending_coat", "rain_risk_coating", "quotations_awaiting", "marketing_capacity")
     evidence = await collect_evidence(db, names)
     return {"kind": kind, "summary": "Saved financial evidence review; estimates require reconciliation." if kind == "finance_review" else "Saved operations evidence review; weather, travel and seven-day coating dates require booking validation.", "evidence": evidence, "external_actions": False}
 
