@@ -4,7 +4,7 @@ from html.parser import HTMLParser
 from datetime import UTC, datetime, timedelta
 import httpx
 from sqlalchemy import select
-from app.models.facebook_groups import FacebookGroup
+from app.models.facebook_groups import FacebookGroup, FacebookGroupRuleHistory
 from app.services.facebook_group_discovery import group_url
 from app.services.facebook_rules_analysis import rule_suggestions
 
@@ -25,7 +25,7 @@ class VisibleText(HTMLParser):
 
 async def research_public_rules(db, limit=10):
     groups = (await db.scalars(select(FacebookGroup).where(
-        FacebookGroup.status == "needs_verification",
+        FacebookGroup.status.in_(("needs_verification", "ready_to_post", "day_specific", "conditional")),
         (FacebookGroup.last_activity_check.is_(None) | (FacebookGroup.last_activity_check < (datetime.now(UTC)-timedelta(days=30)).date()))
     ).order_by(FacebookGroup.created_at).limit(limit))).all()
     found = 0
@@ -50,6 +50,10 @@ async def research_public_rules(db, limit=10):
                                 found += 1
                 except httpx.HTTPError:
                     outcome = "Public rules request failed; manual verification required."
+            if group.status != "needs_verification":
+                db.add(FacebookGroupRuleHistory(group_id=group.id, status=group.status, terms_summary=group.terms_summary, evidence=group.source_evidence, verified_at=group.rules_verified_at or datetime.now(UTC).date()))
+                group.status = "needs_verification"
+                group.rules_verified_at = None
             group.terms_summary = outcome
             group.last_activity_check = datetime.now(UTC).date()
         await db.commit()

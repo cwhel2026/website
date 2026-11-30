@@ -183,22 +183,54 @@ async def eligible_today(db: Annotated[AsyncSession, Depends(get_db)], _: Annota
     rows=await eligible_groups(db,local_now().date())
     return {"groups":[serialise(g) for g in rows],"count":len(rows)}
 
+def posting_slot(g, day: date, last: datetime | None, now: datetime) -> datetime | None:
+    if g.status not in {"ready_to_post", "day_specific"} or derive_status(g) not in {"ready_to_post", "day_specific"} or not g.source_evidence:
+        return None
+    if not g.rules_verified_at or day > g.rules_verified_at + timedelta(days=g.rules_review_interval_days):
+        return None
+    if g.permitted_days and day.strftime("%A").lower() not in {d.strip().lower() for d in g.permitted_days.split(",")}:
+        return None
+    start, end = time.min, time.max
+    if g.permitted_times:
+        try:
+            a, b = g.permitted_times.split("-")
+            start, end = time.fromisoformat(a), time.fromisoformat(b)
+        except ValueError:
+            return None
+    slot = max(datetime.combine(day, start, UK_ZONE), now)
+    if last and g.max_post_frequency_days:
+        slot = max(slot, (last + timedelta(days=g.max_post_frequency_days)).astimezone(UK_ZONE))
+    if slot.date() != day or slot.time().replace(tzinfo=None) >= end:
+        return None
+    return slot
+
+async def calendar_inventory(db):
+    groups = (await db.scalars(select(FacebookGroup).where(FacebookGroup.status.in_(("ready_to_post","day_specific"))))).all()
+    last = dict((await db.execute(select(FacebookGroupPost.group_id, func.max(FacebookGroupPost.posted_at)).where(FacebookGroupPost.status=="posted").group_by(FacebookGroupPost.group_id))).all())
+    return groups, last
+
 async def eligible_groups(db: AsyncSession, day: date):
-    rows=(await db.execute(select(FacebookGroup).where(FacebookGroup.status.in_(("ready_to_post","day_specific","conditional"))))).scalars().all()
-    out=[]; weekday=day.strftime("%A").lower()
-    for g in rows:
-        if derive_status(g) not in {"ready_to_post", "day_specific"} or not g.source_evidence:
-            continue
-        if not g.rules_verified_at or day > g.rules_verified_at + timedelta(days=g.rules_review_interval_days):
-            continue
-        if g.permitted_days and weekday not in {d.strip().lower() for d in g.permitted_days.split(",")}:
-            continue
-        if day == local_now().date() and not within_post_window(g.permitted_times, local_now()):
-            continue
-        last=await db.scalar(select(func.max(FacebookGroupPost.posted_at)).where(FacebookGroupPost.group_id==g.id))
-        if last and g.max_post_frequency_days and datetime.now(UTC) < last+timedelta(days=g.max_post_frequency_days): continue
-        out.append(g)
-    return out
+    groups, last = await calendar_inventory(db)
+    now = local_now()
+    return [g for g in groups if posting_slot(g, day, last.get(g.id), now) and (day != now.date() or within_post_window(g.permitted_times, now)) and (not last.get(g.id) or not g.max_post_frequency_days or now >= last[g.id]+timedelta(days=g.max_post_frequency_days) or day != now.date())]
+
+async def posting_calendar(db: AsyncSession) -> dict:
+    groups, last = await calendar_inventory(db)
+    now = local_now()
+    days = []
+    for offset in range(7):
+        day = now.date()+timedelta(days=offset)
+        entries = []
+        for g in groups:
+            slot = posting_slot(g, day, last.get(g.id), now)
+            if slot:
+                entries.append({"name":g.name,"town":g.town,"url":g.facebook_url,"earliest":slot.isoformat(),"window":g.permitted_times,"frequency_days":g.max_post_frequency_days,"restrictions":g.restrictions,"rules":g.terms_summary,"last_post":last[g.id].isoformat() if g.id in last else None})
+        days.append({"date":day.isoformat(),"count":len(entries),"groups":entries})
+    return {"timezone":"Europe/London","days":days,"note":"Forecast assumes no intervening posts; recalculate after each recorded post."}
+
+@router.get("/calendar")
+async def calendar_endpoint(db: Annotated[AsyncSession, Depends(get_db)], _: Annotated[User, Depends(get_current_admin)]) -> dict:
+    return await posting_calendar(db)
 
 @router.get("/ai/today")
 async def ai_today(db: Annotated[AsyncSession, Depends(get_db)], _: Annotated[User, Depends(get_current_admin)]) -> dict:
@@ -235,7 +267,7 @@ async def scanner_state(db: Annotated[AsyncSession, Depends(get_db)],
     pending = await db.scalar(select(func.count(FacebookGroup.id)).where(FacebookGroup.status == "needs_verification"))
     return {"budget": await budget_status(), "priority_targets": await ranked_targets(db, limit=20),
             "pending_verification": int(pending or 0),
-            "automatic_searches_per_day": 3, "manual_sharing_only": True}
+            "automatic_searches_per_day": 30, "manual_sharing_only": True}
 
 
 @router.post("/discovery/queue")
@@ -391,7 +423,7 @@ async def verify_group(group_id: UUID,db: Annotated[AsyncSession, Depends(get_db
 
 @router.post("/{group_id}/posts")
 async def record_post(group_id: UUID,body: PostIn,db: Annotated[AsyncSession, Depends(get_db)],user: Annotated[User, Depends(get_current_admin_writer)]) -> dict:
-    g=await db.get(FacebookGroup,group_id)
+    g=await db.get(FacebookGroup,group_id,with_for_update=True)
     if not g: raise HTTPException(404,"Group not found")
     if g.status not in {"ready_to_post", "day_specific"} or derive_status(g) not in {"ready_to_post", "day_specific"}:
         raise HTTPException(409,"Group is not cleared for ordinary posting")

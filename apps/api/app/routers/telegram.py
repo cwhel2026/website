@@ -40,6 +40,7 @@ START_MESSAGE = (
     "🔐 /approvals — review pending decisions\n"
     "📆 /schedule — coating deadlines\n"
     "🔍 /scan_facebook — run one discovery search\n"
+    "📅 /facebook_calendar — seven-day posting forecast\n"
     "🔎 /test_facebook — Facebook scanner diagnostic\n"
     "🧠 /director — business priorities\n\n"
     "Chat with Olivia (marketing) or Arthur (finance): start your message with their name, or Both.\\n"
@@ -395,7 +396,12 @@ async def telegram_webhook(
             )
             from app.services.business_director import director_signals
             from app.services.facebook_diagnostic import facebook_diagnostic, facebook_scan_now
+            from app.routers.facebook_groups import posting_calendar
+            async def calendar_report(db):
+                result = await posting_calendar(db)
+                return {"Forecast": [f"{d['date']}: {d['count']} groups" for d in result["days"]], "Today": [f"{g['name']} | {g['earliest']} | {g['url']}" for g in result["days"][0]["groups"][:10]], "Note": result["note"]}
             commands = {
+                "/facebook_calendar": ("FACEBOOK POSTING CALENDAR", calendar_report),
                 "/scan_facebook": ("FACEBOOK DISCOVERY RESULTS", facebook_scan_now),
                 "/test_facebook": ("FACEBOOK NETWORK DIAGNOSTIC", facebook_diagnostic),
                 "/director": ("BUSINESS PRIORITIES", director_signals),
