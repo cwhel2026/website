@@ -774,9 +774,9 @@ def employee_accountability(self):
             lines = []
             for row in rows:
                 counts = row["tasks_created_last_7_days"]
-                lines.append(f"{row['name']} ({'active' if row['enabled'] else 'paused or unavailable'}): {row['responsibility']}\\nCompleted: {counts['completed']} | Failed: {counts['failed']} | Queued: {counts['queued']} | Awaiting approval: {counts['awaiting_approval']}")
+                lines.append(f"{row['name']} ({'active' if row['enabled'] else 'paused or unavailable'}): {row['responsibility']}\nCompleted: {counts['completed']} | Failed: {counts['failed']} | Queued: {counts['queued']} | Awaiting approval: {counts['awaiting_approval']}")
             await enqueue_notification(db, channel="telegram", title="Employee accountability (7-day task cohort)",
-                body="\\n\\n".join(lines), category="employee_accountability",
+                body="\n\n".join(lines), category="employee_accountability",
                 dedupe_key=f"employee-accountability:{datetime.now(UTC).date()}")
             await db.commit()
             return {"employees": len(rows), "reviews_queued": queued}
