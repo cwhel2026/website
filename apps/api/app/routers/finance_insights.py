@@ -1,4 +1,5 @@
 from typing import Annotated
+from uuid import UUID
 
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -251,3 +252,27 @@ async def payment_candidates(
             "local_confirmation_allowed": len(candidates) == 1 and txn.source != SyncSource.FREEAGENT and not candidates[0].freeagent_id and not candidates[0].freeagent_url,
         })
     return {"transactions": results, "limit": 100, "basis": "Exact outstanding amount and invoice date only; suggestions are not verified payments."}
+
+
+@router.get("/employee-accountability")
+async def employee_accountability(
+    db: Annotated[AsyncSession, Depends(get_db)],
+    _: Annotated[User, Depends(get_current_admin)],
+) -> dict:
+    from app.services.ai.accountability import accountability_snapshot
+    return {"employees": await accountability_snapshot(db)}
+
+
+@router.get("/job-profitability/detail/{job_id}")
+async def job_profitability_detail(
+    job_id: UUID,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    _: Annotated[User, Depends(get_current_admin)],
+) -> dict:
+    from dataclasses import asdict
+    from fastapi import HTTPException
+    from app.services.finance.profitability import job_profitability as calculate
+    result = await calculate(db, job_id)
+    if result is None:
+        raise HTTPException(404, "Job not found")
+    return asdict(result)
