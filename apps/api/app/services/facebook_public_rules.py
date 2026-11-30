@@ -1,11 +1,13 @@
 """Public, unauthenticated rules research; never grants posting permission."""
 import re
+import os
 from html.parser import HTMLParser
 from datetime import UTC, datetime, timedelta
 import httpx
 from sqlalchemy import select
 from app.models.facebook_groups import FacebookGroup, FacebookGroupRuleHistory
-from app.services.facebook_group_discovery import group_url
+from app.services.facebook_group_discovery import group_url, candidate_rejection
+from app.services.facebook_scan_budget import reserve_search, finish_search, budget_status
 from app.services.facebook_rules_analysis import rule_suggestions
 
 class VisibleText(HTMLParser):
@@ -23,12 +25,34 @@ class VisibleText(HTMLParser):
         if not self.hidden and data.strip():
             self.parts.append(data.strip())
 
+async def indexed_rule_leads(client, group, url):
+    key = os.getenv("BRAVE_SEARCH_API_KEY")
+    if not key or (await budget_status())["remaining"] < 1:
+        return []
+    attempt = await reserve_search(group.area, group.town, "business_rules")
+    try:
+        response = await client.get("https://api.search.brave.com/res/v1/web/search", params={"q": f'site:{url.removeprefix("https://www.")} business advertising rules promotion posts', "count": 10, "country": "GB"}, headers={"X-Subscription-Token": key, "Accept": "application/json"})
+        response.raise_for_status()
+        leads = []
+        for result in response.json().get("web", {}).get("results", []):
+            link = str(result.get("url", ""))
+            snippet = str(result.get("description", ""))
+            if (link == url or link.startswith(url + "/")) and rule_suggestions(snippet or "No excerpt")["business_rule_evidence"]:
+                leads.append(link + "\\n" + snippet[:1000])
+        await finish_search(attempt, "completed", len(leads))
+        return leads
+    except Exception:
+        await finish_search(attempt, "failed")
+        return []
+
 async def research_public_rules(db, limit=10):
     groups = (await db.scalars(select(FacebookGroup).where(
         FacebookGroup.status.in_(("needs_verification", "ready_to_post", "day_specific", "conditional")),
         (FacebookGroup.last_activity_check.is_(None) | (FacebookGroup.last_activity_check < (datetime.now(UTC)-timedelta(days=30)).date()))
     ).order_by(FacebookGroup.created_at).limit(limit))).all()
     found = 0
+    indexed = 0
+    search_attempts = 0
     async with httpx.AsyncClient(timeout=12, follow_redirects=False) as client:
         for group in groups:
             url = group_url(group.facebook_url)
@@ -50,6 +74,13 @@ async def research_public_rules(db, limit=10):
                                 found += 1
                 except httpx.HTTPError:
                     outcome = "Public rules request failed; manual verification required."
+            if url and outcome.startswith("Public rules unavailable") and search_attempts < 5:
+                search_attempts += 1
+                leads = await indexed_rule_leads(client, group, url)
+                if leads:
+                    indexed += 1
+                    group.source_evidence = ((group.source_evidence or "") + "\nIndexed advertising leads (unverified):\n" + "\n".join(leads))[-16000:]
+                    outcome = "Indexed advertising leads found; inspect original rules manually."
             if group.status != "needs_verification":
                 db.add(FacebookGroupRuleHistory(group_id=group.id, status=group.status, terms_summary=group.terms_summary, evidence=group.source_evidence, verified_at=group.rules_verified_at or datetime.now(UTC).date()))
                 group.status = "needs_verification"
@@ -57,4 +88,4 @@ async def research_public_rules(db, limit=10):
             group.terms_summary = outcome
             group.last_activity_check = datetime.now(UTC).date()
         await db.commit()
-    return {"reviewed": len(groups), "public_candidates": found, "manual_review": len(groups)}
+    return {"reviewed": len(groups), "public_candidates": found, "manual_review": len(groups), "indexed_leads": indexed}
