@@ -17,7 +17,8 @@ def rule_suggestions(text: str) -> dict:
     business_pattern = r"\b(?:business(?:es)?|advertis\w*|promot\w*|commercial|services?|self.promotion|traders?|page posts?|sharing|external links?|offers?|discounts?)\b"
     relevant = [part.strip() for part in re.split(r"\n+|(?<=[.!?])\s+", text) if re.search(business_pattern, part, re.I)]
     business_evidence = "\n".join(relevant)[:12000]
-    lowered = business_evidence.lower()
+    # Preserve contextual frequency and approval clauses even when they omit business keywords.
+    lowered = cleaned.lower()
     found_days = sorted(set(re.findall(DAY_TEXT, lowered)), key=DAYS.index)
     frequency = None
     if re.search(r"once (?:every|per) week|one post per week|weekly limit", lowered):
