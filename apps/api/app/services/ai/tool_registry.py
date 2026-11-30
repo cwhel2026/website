@@ -396,6 +396,9 @@ async def run_tool(db: AsyncSession, name: str, args: dict | None = None, *, age
         from app.services.facebook_group_scan_orchestrator import ranked_targets
         from app.services.facebook_scan_budget import budget_status
         return {"budget": await budget_status(), "priority_areas": await ranked_targets(db, limit=10)}
+    if name == "payment_reserve_review":
+        from app.services.finance.payment_reserves import payment_reserve_review
+        return await payment_reserve_review(db)
     if name == "revenue_objectives":
         from app.services.ai.revenue_objectives import read_objectives
         return await read_objectives(db)
