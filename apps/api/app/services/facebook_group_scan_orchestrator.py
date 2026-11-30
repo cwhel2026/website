@@ -18,7 +18,7 @@ async def ranked_targets(db: AsyncSession, *, limit: int = 15) -> list[dict]:
     known = {(area, town, category): int(n) for area, town, category, n in counts}
     attempts = (await db.execute(text(
         "SELECT area,town,category,max(started_at) AS last_run FROM facebook_scan_attempts "
-        "GROUP BY area,town,category"
+        "WHERE status = 'completed' OR started_at >= now() - interval '1 day' GROUP BY area,town,category"
     ))).all()
     last_runs = {(a, t, c): v for a, t, c, v in attempts}
     now = datetime.now(UTC)
