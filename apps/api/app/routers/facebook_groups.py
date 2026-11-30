@@ -1,4 +1,6 @@
-from datetime import date, datetime, timedelta, UTC
+from datetime import date, datetime, timedelta, UTC, time
+from zoneinfo import ZoneInfo
+import re
 from typing import Annotated
 from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -19,6 +21,25 @@ import os
 
 router = APIRouter(prefix="/marketing/facebook-groups", tags=["facebook-groups"])
 STATUSES = {"ready_to_post","day_specific","conditional","needs_verification","do_not_post"}
+UK_ZONE = ZoneInfo("Europe/London")
+
+
+def local_now() -> datetime:
+    return datetime.now(UK_ZONE)
+
+
+def within_post_window(window: str | None, when: datetime) -> bool:
+    """Only an explicitly formatted UK local-time window may authorize posting."""
+    if not window:
+        return True
+    match = re.fullmatch(r"([01]\\d|2[0-3]):([0-5]\\d)-([01]\\d|2[0-3]):([0-5]\\d)", window.strip())
+    if match is None:
+        return False
+    start = time(int(match.group(1)), int(match.group(2)))
+    end = time(int(match.group(3)), int(match.group(4)))
+    return start <= when.time().replace(tzinfo=None) < end if start < end else False
+
+
 
 class GroupIn(BaseModel):
     name: str = Field(min_length=2, max_length=255)
@@ -62,6 +83,13 @@ class GroupIn(BaseModel):
         if not all(day in valid for day in days):
             raise ValueError("Use comma-separated weekday names, e.g. Monday,Friday")
         return ",".join(dict.fromkeys(days))
+
+    @field_validator("permitted_times")
+    @classmethod
+    def validate_permitted_times(cls, value: str | None) -> str | None:
+        if value is not None and not re.fullmatch(r"([01]\\d|2[0-3]):[0-5]\\d-([01]\\d|2[0-3]):[0-5]\\d", value):
+            raise ValueError("Use HH:MM-HH:MM in UK local time")
+        return value
 
 class GroupImportItem(BaseModel):
     name: str = Field(min_length=2, max_length=255)
@@ -142,7 +170,7 @@ async def list_groups(db: Annotated[AsyncSession, Depends(get_db)], _: Annotated
 
 @router.get("/summary")
 async def summary(db: Annotated[AsyncSession, Depends(get_db)], _: Annotated[User, Depends(get_current_admin)]) -> dict:
-    today=date.today()
+    today=local_now().date()
     total=await db.scalar(select(func.count()).select_from(FacebookGroup)) or 0
     counts={s:int(await db.scalar(select(func.count()).select_from(FacebookGroup).where(FacebookGroup.status==s)) or 0) for s in STATUSES}
     eligible=await eligible_groups(db,today)
@@ -152,7 +180,7 @@ async def summary(db: Annotated[AsyncSession, Depends(get_db)], _: Annotated[Use
 
 @router.get("/eligible-today")
 async def eligible_today(db: Annotated[AsyncSession, Depends(get_db)], _: Annotated[User, Depends(get_current_admin)]) -> dict:
-    rows=await eligible_groups(db,date.today())
+    rows=await eligible_groups(db,local_now().date())
     return {"groups":[serialise(g) for g in rows],"count":len(rows)}
 
 async def eligible_groups(db: AsyncSession, day: date):
@@ -164,6 +192,8 @@ async def eligible_groups(db: AsyncSession, day: date):
         if not g.rules_verified_at or day > g.rules_verified_at + timedelta(days=g.rules_review_interval_days):
             continue
         if g.permitted_days and weekday not in {d.strip().lower() for d in g.permitted_days.split(",")}:
+            continue
+        if day == local_now().date() and not within_post_window(g.permitted_times, local_now()):
             continue
         last=await db.scalar(select(func.max(FacebookGroupPost.posted_at)).where(FacebookGroupPost.group_id==g.id))
         if last and g.max_post_frequency_days and datetime.now(UTC) < last+timedelta(days=g.max_post_frequency_days): continue
@@ -245,6 +275,11 @@ class ConfirmedRules(BaseModel):
     permitted_days: str | None = None
     permitted_times: str | None = None
     restrictions: str | None = None
+
+    @field_validator("permitted_times")
+    @classmethod
+    def validate_times(cls, value: str | None) -> str | None:
+        return GroupIn.validate_permitted_times(value)
 
     @field_validator("permitted_days")
     @classmethod
@@ -350,7 +385,7 @@ async def verify_group(group_id: UUID,db: Annotated[AsyncSession, Depends(get_db
     if not g.source_evidence or not g.terms_summary or derive_status(g)=="needs_verification":
         raise HTTPException(409,"Complete rule evidence and advertising permissions before verification")
     g.status=derive_status(g)
-    g.rules_verified_at=date.today()
+    g.rules_verified_at=local_now().date()
     db.add(FacebookGroupRuleHistory(group_id=g.id,status=g.status,terms_summary=g.terms_summary,evidence=g.source_evidence,verified_at=g.rules_verified_at,verified_by=user.id))
     await db.commit(); return serialise(g)
 
@@ -360,10 +395,12 @@ async def record_post(group_id: UUID,body: PostIn,db: Annotated[AsyncSession, De
     if not g: raise HTTPException(404,"Group not found")
     if g.status not in {"ready_to_post", "day_specific"} or derive_status(g) not in {"ready_to_post", "day_specific"}:
         raise HTTPException(409,"Group is not cleared for ordinary posting")
-    if not g.rules_verified_at or not g.source_evidence or date.today() > g.rules_verified_at + timedelta(days=g.rules_review_interval_days):
+    if not g.rules_verified_at or not g.source_evidence or local_now().date() > g.rules_verified_at + timedelta(days=g.rules_review_interval_days):
         raise HTTPException(409,"Current rule evidence is required")
-    if g.permitted_days and date.today().strftime("%A").lower() not in g.permitted_days.split(","):
+    if g.permitted_days and local_now().strftime("%A").lower() not in g.permitted_days.split(","):
         raise HTTPException(409,"Posting is not permitted today")
+    if not within_post_window(g.permitted_times, local_now()):
+        raise HTTPException(409,"Outside the verified permitted posting hours")
     if g.max_post_frequency_days:
         last = await db.scalar(select(func.max(FacebookGroupPost.posted_at)).where(FacebookGroupPost.group_id == group_id, FacebookGroupPost.status == "posted"))
         if last and datetime.now(UTC) < last + timedelta(days=g.max_post_frequency_days):
