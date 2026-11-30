@@ -675,7 +675,7 @@ def employee_work():
 
 @celery_app.task(name="rmd.facebook_group_discovery", bind=True)
 def facebook_group_discovery(self) -> dict:
-    """Perform at most three public searches per day, never posting to Facebook."""
+    """Perform at most thirty public searches per scheduled run, never posting to Facebook."""
     import os
     if os.getenv("FACEBOOK_SCAN_ENABLED", "true").lower() not in {"1", "true", "yes"}:
         return {"status": "disabled"}
@@ -686,7 +686,28 @@ def facebook_group_discovery(self) -> dict:
 
     async def _run():
         async with AsyncSessionLocal() as db:
-            return await scan_and_import(db, max_scans=3)
+            from app.services.facebook_public_rules import research_public_rules
+            from app.models.facebook_groups import FacebookGroup
+            from sqlalchemy import select
+            from datetime import timedelta
+            from app.services.notifications.outbox import enqueue_notification
+            results = []
+            for _ in range(6):
+                result = await scan_and_import(db, max_scans=5)
+                results.append(result)
+                if not result.get("searches") or result.get("errors"):
+                    break
+            research = await research_public_rules(db, limit=30)
+            groups = (await db.scalars(select(FacebookGroup).where(
+                FacebookGroup.created_at >= datetime.now(UTC)-timedelta(hours=24)
+            ).order_by(FacebookGroup.created_at.desc()).limit(15))).all()
+            body = f"Imported: {sum(r.get('imported', 0) for r in results)}\nRules reviewed: {research['reviewed']}\nPublic candidates: {research['public_candidates']}\nManual review: {research['manual_review']}\n"
+            body += "\n".join(f"{g.name}: {g.facebook_url}" for g in groups)
+            await enqueue_notification(db, channel="telegram", title="Facebook discovery daily report",
+                body=body[:3800], category="facebook_groups",
+                dedupe_key=f"facebook-discovery:{datetime.now(UTC).date().isoformat()}")
+            await db.commit()
+            return {"scans": results, "research": research}
 
     return asyncio.run(_run())
 
