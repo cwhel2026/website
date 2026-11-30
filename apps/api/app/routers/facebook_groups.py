@@ -10,6 +10,10 @@ from app.database import get_db
 from app.models.facebook_groups import FacebookGroup, FacebookGroupPost, FacebookGroupRuleHistory
 from app.models.user import User
 from app.services.facebook_group_discovery import REGIONS, CATEGORIES, discover, group_url
+from app.services.facebook_group_scan_orchestrator import ranked_targets
+from app.services.facebook_scan_budget import budget_status
+from app.services.facebook_rules_analysis import rule_suggestions
+from app.services.facebook_group_territory import opportunities_near_jobs
 import httpx
 import os
 
@@ -193,6 +197,105 @@ async def scan_groups(body: DiscoveryRequest, _: Annotated[User, Depends(get_cur
         raise HTTPException(503, str(exc)) from exc
     except httpx.HTTPError as exc:
         raise HTTPException(502, "Public search provider unavailable") from exc
+
+
+@router.get("/discovery/state")
+async def scanner_state(db: Annotated[AsyncSession, Depends(get_db)],
+                        _: Annotated[User, Depends(get_current_admin)]) -> dict:
+    pending = await db.scalar(select(func.count(FacebookGroup.id)).where(FacebookGroup.status == "needs_verification"))
+    return {"budget": await budget_status(), "priority_targets": await ranked_targets(db, limit=20),
+            "pending_verification": int(pending or 0),
+            "automatic_searches_per_day": 3, "manual_sharing_only": True}
+
+
+@router.post("/discovery/queue")
+async def queue_scanner(_: Annotated[User, Depends(get_current_admin_writer)]) -> dict:
+    from app.worker.tasks import facebook_group_discovery
+    try:
+        queued = facebook_group_discovery.delay()
+    except Exception as exc:
+        raise HTTPException(503, "Background scanner unavailable. Check worker/Redis connection.") from exc
+    return {"status": "queued", "task_id": queued.id,
+            "note": "Queue accepted; group results and search quota will update after execution."}
+
+
+class RuleTextIn(BaseModel):
+    text: str = Field(min_length=5, max_length=12000)
+
+
+@router.post("/rules/analyse")
+async def analyse_rule_text(body: RuleTextIn,
+                            _: Annotated[User, Depends(get_current_admin)]) -> dict:
+    return rule_suggestions(body.text)
+
+
+class ConfirmedRules(BaseModel):
+    terms_summary: str = Field(min_length=10, max_length=12000)
+    source_evidence: str = Field(min_length=10, max_length=12000)
+    business_advertising_allowed: bool
+    service_advertising_allowed: bool
+    page_posts_allowed: bool
+    shared_page_posts_allowed: bool
+    external_links_allowed: bool | None = None
+    before_after_images_allowed: bool | None = None
+    promotional_offers_allowed: bool | None = None
+    admin_approval_required: bool = False
+    advertising_thread_required: bool = False
+    max_post_frequency_days: int | None = Field(default=None, ge=1, le=365)
+    permitted_days: str | None = None
+    permitted_times: str | None = None
+    restrictions: str | None = None
+
+    @field_validator("permitted_days")
+    @classmethod
+    def check_weekdays(cls, value: str | None) -> str | None:
+        return GroupIn.validate_permitted_days(value)
+
+
+@router.post("/{group_id}/rules/confirm")
+async def confirm_rules(group_id: UUID, body: ConfirmedRules,
+                        db: Annotated[AsyncSession, Depends(get_db)],
+                        user: Annotated[User, Depends(get_current_admin_writer)]) -> dict:
+    """Human review required: never approve solely from search snippets or automated suggestions."""
+    g = await db.get(FacebookGroup, group_id, with_for_update=True)
+    if g is None:
+        raise HTTPException(404, "Group not found")
+    for key, value in body.model_dump().items():
+        setattr(g, key, value)
+    g.status = derive_status(g)
+    g.rules_verified_at = date.today()
+    db.add(FacebookGroupRuleHistory(
+        group_id=g.id, status=g.status, terms_summary=g.terms_summary,
+        evidence=g.source_evidence, verified_at=g.rules_verified_at, verified_by=user.id
+    ))
+    await db.commit()
+    await db.refresh(g)
+    return serialise(g)
+
+
+@router.get("/job-areas")
+async def job_area_opportunities(db: Annotated[AsyncSession, Depends(get_db)],
+                                 _: Annotated[User, Depends(get_current_admin)]) -> dict:
+    return await opportunities_near_jobs(db)
+
+
+@router.get("/performance")
+async def posting_performance(db: Annotated[AsyncSession, Depends(get_db)],
+                              _: Annotated[User, Depends(get_current_admin)]) -> dict:
+    since = datetime.now(UTC) - timedelta(days=30)
+    rows = (await db.execute(
+        select(FacebookGroup.id, FacebookGroup.name, FacebookGroup.town, func.count(FacebookGroupPost.id))
+        .join(FacebookGroupPost, FacebookGroup.id == FacebookGroupPost.group_id)
+        .where(FacebookGroupPost.posted_at >= since, FacebookGroupPost.status == "posted")
+        .group_by(FacebookGroup.id, FacebookGroup.name, FacebookGroup.town)
+        .order_by(func.count(FacebookGroupPost.id).desc()).limit(20)
+    )).all()
+    return {"period_days": 30,
+            "posts_recorded": sum(int(row[3]) for row in rows),
+            "groups": [{"id": str(row[0]), "name": row[1], "town": row[2], "posts": int(row[3])} for row in rows],
+            "enquiries_attributed": None, "bookings_attributed": None, "revenue_attributed": None,
+            "note": "Posting history is recorded; group-level enquiry, booking and revenue attribution is not yet connected."}
+
 
 @router.get("/{group_id}")
 async def get_group(group_id: UUID,db: Annotated[AsyncSession, Depends(get_db)],_: Annotated[User, Depends(get_current_admin)]) -> dict:
