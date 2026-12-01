@@ -1,5 +1,6 @@
 "use client";
 
+import { ActionCentre } from "@/components/action-centre";
 import { EmployeeWork } from "@/components/employee-work";
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -74,7 +75,7 @@ export default function DashboardOverviewPage() {
     let active = true;
     setLoading(true);
     setErrors([]);
-    setDirector(null); setCommand(null); setAnalytics(null); setFinance(null); setMarketing(null); setWatchdog(null); setQuotes([]); setEnquiries([]); setInvoices([]); setApprovals([]);
+    // Preserve last successful data while refreshing; errors remain visible.
     const authToken = getToken();
     if (!authToken) { setLoading(false); setErrors(['Session unavailable']); return; }
     const token: string = authToken;
@@ -146,6 +147,7 @@ export default function DashboardOverviewPage() {
         />
       )}
 
+      <ActionCentre />
       <FacebookGroupsKpi />
       <Link href="/dashboard/launch-readiness" className="mt-4 flex items-center justify-between rounded-2xl border border-[#eab308]/40 bg-gradient-to-br from-[#3b3218] to-[#242424] p-4"><div><p className="text-xs uppercase tracking-widest text-[#eab308]">Launch centre</p><p className="mt-1 font-semibold">Check operational readiness</p><p className="text-xs text-white/70">Integration evidence and setup steps</p></div><span aria-hidden="true">›</span></Link>
       <h2 className="mt-7 text-lg font-semibold">Business performance</h2>

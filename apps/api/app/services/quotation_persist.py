@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.models.crm import Enquiry
+from app.models.crm import Enquiry, Customer, CustomerProperty
 from app.models.quotation import (
     Quotation,
     QuotationCalculation,
@@ -24,6 +24,7 @@ from app.services.geocode import geocode_postcode
 from app.schemas.quotation import InstantQuotationRequest, QuotationOut, QuotationSectionIn
 from app.services.approval_service import ensure_quotation_approval
 from app.services.quote_conversion import apply_customer_intention
+from app.services.notifications.customer_requests import queue_acknowledgement
 from app.services.quote_photos import link_photo_set
 from app.services.service_aliases import resolve_service_slug
 from app.services.quotation_workflow import (
@@ -95,6 +96,11 @@ async def persist_submitted_quotation(
                     property_id=q.property_id,
                     note=body.photo_note,
                 )
+                if enquiry:
+                    await queue_acknowledgement(db, quotation=q, enquiry=enquiry,
+                        customer=await db.get(Customer, q.customer_id),
+                        prop=await db.get(CustomerProperty, q.property_id),
+                        service=await db.get(Service, q.service_id), breakdown=out.breakdown or {})
                 await db.commit()
                 if enquiry is not None:
                     await db.refresh(enquiry)
@@ -239,6 +245,8 @@ async def persist_submitted_quotation(
         property_id=prop.id,
         note=body.photo_note,
     )
+    await queue_acknowledgement(db, quotation=quotation, enquiry=enquiry, customer=customer,
+                                prop=prop, service=service, breakdown=pricing.breakdown)
     await db.commit()
 
     result = await db.execute(

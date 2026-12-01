@@ -110,6 +110,8 @@ def customer_next_steps(
     if enquiry.intention == CALLBACK_REQUESTED:
         when = enquiry.callback_preferred_time or "a time that suits you"
         return f"{CALLBACK_SUPPORTING} We will call around {when}."
+    if enquiry.email_delivery == "queued":
+        return f"{ESTIMATE_SUPPORTING} Your acknowledgement email is queued for delivery."
     if enquiry.email_delivery == "sent":
         return f"{ESTIMATE_SUPPORTING} We have emailed it to {email}."
     if enquiry.email_delivery == "failed":
@@ -395,29 +397,6 @@ async def follow_up_customer_request(
     if quotation and quotation.property_id:
         prop = await db.get(CustomerProperty, quotation.property_id)
     await ensure_follow_up(db, enquiry=enquiry, quotation_id=quotation_id)
-    if enquiry.intention == ESTIMATE_REQUESTED and enquiry.email_delivery in {
-        "not_requested",
-        "not_sent_smtp_unconfigured",
-    }:
-        total = quotation.total_inc_vat_gbp if quotation else ""
-        discount_data = {}
-        if quotation:
-            calc = await db.scalar(select(QuotationCalculation)
-                                   .where(QuotationCalculation.quotation_id == quotation.id)
-                                   .order_by(QuotationCalculation.version.desc()).limit(1))
-            if calc:
-                discount_data = json.loads(calc.breakdown_json).get("volume_discount") or {}
-        enquiry.email_delivery = await send_estimate_email(
-            to_email=body.email,
-            customer_name=body.full_name,
-            reference=quotation.reference if quotation else "",
-            total_gbp=f"{total}",
-            postcode=body.postcode,
-            included=included,
-            original_total_gbp=str(discount_data.get("original_gbp", total)),
-            discount_percent=str(discount_data.get("percent", 0)),
-            saving_gbp=str(discount_data.get("saving_gbp", 0)),
-        )
     summary = await build_owner_alert(
         db,
         enquiry=enquiry,

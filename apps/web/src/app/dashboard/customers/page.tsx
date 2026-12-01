@@ -48,16 +48,16 @@ export default function CustomersPage() {
   const [enquiries, setEnquiries] = useState<Enquiry[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [search,setSearch]=useState("");
-  const visibleCustomers=customers.filter(c=>[c.full_name,c.email,c.phone??""].some(v=>v.toLowerCase().includes(search.toLowerCase())));
+  const [page,setPage]=useState(0);
+  const [loading,setLoading]=useState(false);
+  const visibleCustomers=customers;
+  useEffect(()=>{let active=true;setLoading(true);const timer=setTimeout(()=>{apiGet<Customer[]>(`/api/v1/crm/customers?limit=50&offset=${page*50}&search=${encodeURIComponent(search)}`).then(rows=>{if(active){setCustomers(rows);setError(null)}}).catch(()=>{if(active)setError("Could not load customers.")}).finally(()=>{if(active)setLoading(false)});},250);return()=>{active=false;clearTimeout(timer)}},[search,page]);
   const [outcome, setOutcome] = useState<Record<string, string>>({});
 
   useEffect(() => {
     const token = getToken();
     if (!token) return;
     void refreshFollowups();
-    apiGet<Customer[]>("/api/v1/crm/customers", token)
-      .then(setCustomers)
-      .catch(() => setError("Could not load customers."));
     apiGet<Enquiry[]>("/api/v1/crm/enquiries", token)
       .then(setEnquiries)
       .catch(() => setError("Could not load enquiries."));
@@ -84,7 +84,7 @@ export default function CustomersPage() {
       {error && <p className="mt-4 text-sm text-amber-700">{error}</p>}
       <section className="mt-6 rounded-2xl border bg-white p-4 text-slate-900">
         <h2 className="text-lg font-semibold">Customer follow-up queue</h2>
-        <p className="mt-1 text-sm text-slate-600">Review drafts before contacting customers. Nothing is sent automatically.</p>
+        <p className="mt-1 text-sm text-slate-600">New quote requests receive an automatic acknowledgement. Review employee reply drafts in Approvals before sending.</p>
         {followupError ? <p role="alert" className="mt-3 text-sm text-red-700">Could not load follow-ups. <button onClick={() => void refreshFollowups()} className="underline">Retry</button></p> : followups === null ? <p className="mt-3 text-sm">Loading follow-ups…</p> : followups.length === 0 ? <p className="mt-3 text-sm">No open follow-ups.</p> : (
           <ul className="mt-4 grid gap-3 md:grid-cols-2">
             {followups.map((task) => <li key={task.id} className="min-w-0 rounded-xl border p-3">
@@ -96,7 +96,8 @@ export default function CustomersPage() {
           </ul>
         )}
       </section>
-      <label className="mt-6 block text-sm">Find customer<input value={search} onChange={e=>setSearch(e.target.value)} className="mt-1 w-full rounded-lg border p-3" placeholder="Name, email or phone"/></label>
+      <label className="mt-6 block text-sm">Find customer<input value={search} onChange={e=>{setSearch(e.target.value);setPage(0)}} className="mt-1 w-full rounded-lg border p-3" placeholder="Name, email or phone"/></label>
+      <div className="mt-3 flex items-center gap-3"><button disabled={loading||page===0} onClick={()=>setPage(p=>p-1)} className="min-h-11 rounded border px-3 disabled:opacity-40">Previous</button><span className="text-sm">Page {page+1}{loading?" · Loading…":""}</span><button disabled={loading||customers.length<50} onClick={()=>setPage(p=>p+1)} className="min-h-11 rounded border px-3 disabled:opacity-40">Next</button></div>
       {visibleCustomers.length === 0 ? (
         <p className="mt-8 text-sm text-slate-500">No matching customers (check loading errors).</p>
       ) : (

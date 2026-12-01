@@ -115,34 +115,19 @@ async def _telegram_outbox_pump() -> None:
 
 
 async def _booking_outbox_pump() -> None:
-    from sqlalchemy import select
-    from app.models.notifications import NotificationOutbox, OutboxStatus
-    from app.services.payments.workspace_delivery import deliver_booking_notification
+    from app.services.notifications.workspace_outbox import process_workspace_outbox
     from app.services.payments.polling import sweep_sandbox_deposits
 
     while True:
-        await asyncio.sleep(90)
         try:
-            if settings.global_emergency_stop:
-                continue
-            await sweep_sandbox_deposits(SessionLocal)
-            if not settings.workspace_booking_delivery_enabled:
-                continue
-            async with SessionLocal() as session:
-                ids = list(await session.scalars(select(NotificationOutbox.id).where(
-                    NotificationOutbox.category == "booking_confirmation",
-                    NotificationOutbox.channel.in_(("workspace_email", "workspace_calendar")),
-                    NotificationOutbox.status == OutboxStatus.PENDING,
-                ).order_by(NotificationOutbox.created_at).limit(20)))
-            for notification_id in ids:
-                try:
-                    await deliver_booking_notification(SessionLocal, notification_id)
-                except Exception:
-                    logger.warning("Booking notification delivery unavailable")
+            if not settings.global_emergency_stop:
+                await process_workspace_outbox(SessionLocal)
+                await sweep_sandbox_deposits(SessionLocal)
         except asyncio.CancelledError:
             raise
         except Exception:
-            logger.warning("Booking outbox pump unavailable")
+            logger.exception("Workspace outbox pump unavailable")
+        await asyncio.sleep(30)
 
 
 @asynccontextmanager

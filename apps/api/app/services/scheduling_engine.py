@@ -155,6 +155,8 @@ async def propose_two_stage_slots(
     forecast, _source, _live = await get_hourly_forecast(db, lat, lon, hours=168, for_booking=True)
     if not _live:
         raise RuntimeError("Live forecast required for scheduling proposals")
+    from app.services.visit_duration import visit_durations
+    prep_minutes, coat_minutes = await visit_durations(db, job, settings)
 
     prep_slots: list[SlotProposal] = []
     coat_slots: list[SlotProposal] = []
@@ -164,7 +166,7 @@ async def propose_two_stage_slots(
     already_prepared = bool(job and (job.preparation_completed_at or job.customer_washed_already))
     while not already_prepared and len(prep_slots) < max_prep_slots and cursor < horizon:
         start = cursor
-        end = start + timedelta(minutes=settings.default_prep_duration_minutes)
+        end = start + timedelta(minutes=prep_minutes)
         if start > now and slot_inside_working_hours(settings, start, end):
             conflicts = await find_conflicts(db, start, end)
             wash_score = score_window(
@@ -172,7 +174,7 @@ async def propose_two_stage_slots(
                 product_profile,
                 forecast,
                 start,
-                settings.default_prep_duration_minutes / 60,
+                prep_minutes / 60,
             )
             if not conflicts and wash_score.is_safe:
                 prep_slots.append(
@@ -204,7 +206,7 @@ async def propose_two_stage_slots(
         coat_horizon = earliest_coat_start + timedelta(days=7)
     while len(coat_slots) < max_prep_slots and coat_cursor < coat_horizon:
         c_start = coat_cursor
-        c_end = c_start + timedelta(minutes=settings.default_coat_duration_minutes)
+        c_end = c_start + timedelta(minutes=coat_minutes)
         if c_start > now and c_end <= coat_horizon and slot_inside_working_hours(settings, c_start, c_end):
             conflicts = await find_conflicts(db, c_start, c_end)
             coat_score = score_window(
@@ -212,7 +214,7 @@ async def propose_two_stage_slots(
                 product_profile,
                 forecast,
                 c_start,
-                settings.default_coat_duration_minutes / 60,
+                coat_minutes / 60,
             )
             if not conflicts and coat_score.is_safe and coat_score.score >= 65:
                 coat_slots.append(

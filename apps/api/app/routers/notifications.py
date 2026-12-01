@@ -214,3 +214,33 @@ async def mark_quotation_test(
         customer.is_test = True
     await db.commit()
     return {"reference": reference, "is_test": True}
+
+
+from pydantic import BaseModel
+
+class WorkspaceRetryIn(BaseModel):
+    checked_provider_not_sent: bool = False
+
+
+@router.post('/outbox/{item_id}/review-retry')
+async def retry_workspace_after_review(
+    item_id: UUID, body: WorkspaceRetryIn,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    user: Annotated[User, Depends(get_current_admin)],
+) -> dict:
+    from app.services.notifications.workspace_outbox import CATEGORIES, reflect_status
+    from app.services.audit import record_audit
+    import json
+    if not body.checked_provider_not_sent:
+        raise HTTPException(409, 'Check Sent mail / Calendar first to avoid duplicate delivery')
+    item = await db.get(NotificationOutbox, item_id, with_for_update=True)
+    if not item or item.category not in CATEGORIES or item.channel not in ('workspace_email', 'workspace_calendar') or item.status != OutboxStatus.FAILED:
+        raise HTTPException(409, 'Only failed Workspace deliveries can be retried after review')
+    item.status = OutboxStatus.PENDING
+    item.attempts = 0
+    item.scheduled_for = None
+    item.last_error = None
+    await reflect_status(db, item, json.loads(item.payload_json))
+    await record_audit(db, actor_type='user', actor_id=str(user.id), action='workspace.delivery_retry_reviewed', entity_type='notification_outbox', entity_id=item.id)
+    await db.commit()
+    return {'status': 'queued'}

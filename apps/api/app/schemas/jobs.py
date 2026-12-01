@@ -72,6 +72,11 @@ class CompletePrepIn(BaseModel):
 
 
 class FieldJobOut(BaseModel):
+    appointment_id: UUID
+    appointment_status: AppointmentStatus
+    customer_name: str | None = None
+    phone: str | None = None
+    photo_upload_path: str | None = None
     job_id: UUID
     reference: str
     status: JobStatus
