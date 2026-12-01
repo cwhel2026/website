@@ -52,14 +52,30 @@ async def saved_quotation(db: AsyncSession, reference: str) -> dict:
     if not isinstance(reference, str) or not 1 <= len(reference.strip()) <= 20:
         return {"error": "An exact existing quotation reference is required."}
     q = await db.scalar(select(Quotation).where(
-        Quotation.reference == reference.strip(), Quotation.is_test.is_(False)))
+        Quotation.reference == reference.strip().upper(), Quotation.is_test.is_(False)))
     if q is None:
         return {"error": "Quotation not found. Request an exact quotation reference."}
     calc = await db.scalar(
         select(QuotationCalculation).where(QuotationCalculation.quotation_id == q.id)
         .order_by(QuotationCalculation.version.desc()).limit(1)
     )
-    return summarise(q, json.loads(calc.breakdown_json) if calc else {})
+    result = summarise(q, json.loads(calc.breakdown_json) if calc else {})
+    from app.models.crm import Enquiry, OwnerFollowUp
+    enquiry = await db.get(Enquiry, q.enquiry_id) if q.enquiry_id else None
+    if enquiry and not enquiry.is_test:
+        tasks = (await db.scalars(select(OwnerFollowUp).where(
+            OwnerFollowUp.enquiry_id == enquiry.id,
+            OwnerFollowUp.status == "open",
+        ).order_by(OwnerFollowUp.created_at).limit(10))).all()
+        result["enquiry"] = {
+            "stage": enquiry.stage.value,
+            "intention": enquiry.intention,
+            "email_delivery": enquiry.email_delivery,
+            "telegram_notified": enquiry.telegram_notified,
+            "open_follow_ups": [{"title": task.title, "due_at": task.due_at.isoformat() if task.due_at else None} for task in tasks],
+        }
+    result["review_note"] = "Saved estimate only. External messaging photographs are not automatically linked. Confirm final scope and price with owner before booking."
+    return result
 
 
 async def outstanding_quotations(db: AsyncSession) -> dict:
@@ -93,7 +109,7 @@ async def maximum_margin_discount(db: AsyncSession, reference: str, target_margi
         return row
     if not target_margin.is_finite() or not D("0") <= target_margin < D("95"):
         return {"error": "Margin target must be between 0 and 95%."}
-    q = await db.scalar(select(Quotation).where(Quotation.reference == reference.strip()))
+    q = await db.scalar(select(Quotation).where(Quotation.reference == reference.strip().upper(), Quotation.is_test.is_(False)))
     if q.vat_charged:
         return {"error": "VAT-inclusive discount threshold needs manual tax review."}
     original = _money(row["original_gbp"])
