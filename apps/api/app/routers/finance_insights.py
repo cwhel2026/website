@@ -315,3 +315,12 @@ async def payment_reserves(
 ) -> dict:
     from app.services.finance.payment_reserves import payment_reserve_review
     return await payment_reserve_review(db)
+
+
+@router.get("/director-memory")
+async def director_financial_memory(
+    db: Annotated[AsyncSession, Depends(get_db)],
+    _: Annotated[User, Depends(get_current_admin)],
+) -> dict:
+    from app.services.finance.director_memory import director_memory
+    return await director_memory(db)
