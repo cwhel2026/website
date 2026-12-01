@@ -778,7 +778,7 @@ function QuoteResultCard({
       <div className="mx-auto mt-8 flex max-w-md flex-col gap-3 text-left">
         {Number(result.repair_allowance_gbp ?? 0) > 0 ? (
           <>
-            <button type="button" onClick={() => onChoose("repair_review_requested")} className="w-full rounded-md bg-brand-gold px-6 py-4 text-base font-semibold text-brand-ink hover:brightness-95">Request my quotation</button>
+            <button type="button" onClick={() => onChoose("repair_review_requested")} className="w-full rounded-md bg-brand-gold px-6 py-4 text-base font-semibold text-brand-ink hover:brightness-95">Happy with my estimated price</button>
             <button type="button" onClick={() => onChoose("callback_requested")} className="w-full rounded-md border border-brand-ink bg-white px-6 py-4 text-base font-semibold text-brand-ink">Request a callback</button>
           </>
         ) : (
@@ -788,7 +788,7 @@ function QuoteResultCard({
           onClick={() => onChoose("ready_to_book")}
           className="w-full rounded-md bg-brand-gold px-6 py-4 text-base font-semibold text-brand-ink hover:brightness-95"
         >
-          Book me in ASAP
+          Happy with my price
         </button>
         <div className="rounded-md border border-brand-gold bg-brand-paper p-4">
           <h3 className="font-display text-xl font-semibold">Flexible on dates? Save on your restoration.</h3>
@@ -877,6 +877,9 @@ function StepContact({
             <dd className="mt-1 font-semibold text-brand-ink">{saved.reference}</dd>
           </div>
         </dl>
+        {["ready_to_book", "repair_review_requested", "flexible_booking"].includes(state.intention) && (
+          <MessagingHandoff reference={saved.reference} total={saved.total_gbp} />
+        )}
         <h3 className="mt-6 text-sm font-semibold uppercase tracking-[0.14em] text-brand-ink">What happens next</h3>
         <ol className="mt-3 space-y-2">
           {steps.map((item, index) => (
@@ -906,7 +909,7 @@ function StepContact({
         : state.intention === "flexible_booking" ? "Request a discounted price" : "Email me my estimate";
   const submitLabel =
     state.intention === "repair_review_requested" ? "Request my quotation" : state.intention === "ready_to_book"
-      ? "Book me in ASAP"
+      ? "Send my enquiry"
       : state.intention === "callback_requested"
         ? "Request my callback"
         : state.intention === "flexible_booking" ? "Send my flexible booking request" : "Email my estimate";
@@ -1010,4 +1013,22 @@ function StepContact({
       )}
     </div>
   );
+}
+
+function MessagingHandoff({ reference, total }: { reference: string; total: string | number }) {
+  const phone = (process.env.NEXT_PUBLIC_BUSINESS_MOBILE ?? "").trim();
+  const valid = /^\+44[1-9]\d{9}$/.test(phone);
+  const message = "Hi SurfaceCoat, I'm happy with my estimated quotation. Reference: " + reference +
+    ". Estimated price: £" + Number(total).toFixed(2) +
+    ". I'd like to discuss booking and send photos of my driveway.";
+  return <section className="mt-6 rounded-md border border-brand-gold bg-white p-4">
+    <h3 className="font-display text-xl font-semibold">Send us your driveway photos</h3>
+    <p className="mt-2 text-sm">Please include a photo of the whole surface and close-ups of any cracks, potholes or other damage. We will review them and confirm your final price before booking.</p>
+    {valid ? <div className="mt-4 grid gap-3">
+      <a className="rounded-md bg-green-700 px-4 py-3 text-center font-semibold text-white" href={"https://wa.me/" + phone.slice(1) + "?text=" + encodeURIComponent(message)}>Continue on WhatsApp</a>
+      <a className="rounded-md bg-blue-700 px-4 py-3 text-center font-semibold text-white" href={"sms:" + phone + "?body=" + encodeURIComponent(message)}>Continue in Messages</a>
+      <p className="text-xs">If your messaging app does not prefill the message, include reference {reference}. Attach your photos before sending.</p>
+    </div> : <p className="mt-3 text-sm">Your enquiry is saved. Our team will contact you to arrange photo review.</p>}
+    <p className="mt-3 text-xs">No payment or booking is confirmed at this stage.</p>
+  </section>;
 }
