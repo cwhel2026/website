@@ -118,6 +118,14 @@ async def calculate_provisional_quotation(
     out.repair_condition_label = repair.get("condition_label") if body.surface_type.value == "tarmac" else None
     out.total_gbp = pricing.total_inc_vat_gbp
     out.vat_applied = pricing.vat_charged
+    try:
+        from app.services.anonymous_pricing import record_pricing_event
+        async with db.begin_nested():
+            await record_pricing_event(db, body, out, pricing)
+        await db.commit()
+    except Exception:
+        logger.exception("Anonymous pricing event could not be recorded")
+        await db.rollback()
     return out
 
 
@@ -249,6 +257,21 @@ async def list_quotations(
             out.breakdown = json.loads(latest.breakdown_json)
         rows.append(out)
     return rows
+
+
+@router.get("/anonymous-pricing")
+async def anonymous_pricing_activity(
+    db: Annotated[AsyncSession, Depends(get_db)],
+    _: Annotated[User, Depends(get_current_admin)],
+) -> dict:
+    from app.models.notifications import NotificationOutbox
+    rows = (await db.scalars(select(NotificationOutbox).where(
+        NotificationOutbox.category == "anonymous_pricing"
+    ).order_by(NotificationOutbox.created_at.desc()).limit(200))).all()
+    return {"events": [{"created_at": row.created_at.isoformat(),
+                        **json.loads(row.payload_json).get("pricing_event", {})}
+                       for row in rows], "limit": 200,
+            "basis": "Deduplicated anonymous calculations, not unique visitors or enquiries"}
 
 
 @router.get("/{quotation_id}", response_model=QuotationOut)
