@@ -32,5 +32,9 @@ def test_ready_and_territories_after_seed():
         assert "access_token" not in login.json()
         overview = client.get("/api/v1/analytics/overview")
         assert overview.status_code == 200
+        dashboard = client.get("/api/v1/analytics/dashboard")
+        assert dashboard.status_code == 200, dashboard.text
+        assert dashboard.json()["errors"] == [], dashboard.text
+        assert set(dashboard.json()["sections"]) == {"command", "director", "analytics", "quotes", "enquiries", "invoices", "approvals"}
         marketing = client.get("/api/v1/marketing/surfacecoat/overview")
         assert marketing.status_code == 200, marketing.text

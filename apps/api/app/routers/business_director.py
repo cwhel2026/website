@@ -92,7 +92,7 @@ async def employee_work(
     import json
     from app.models.orchestration import AgentTask
     rows = (await db.scalars(select(AgentTask).where(AgentTask.action_key == "employee_execution").order_by(AgentTask.created_at.desc()).limit(50))).all()
-    return [{"id": str(t.id), "title": t.title, "agent": t.agent_slug, "status": t.status.value, "attempts": t.iteration_count, "created_at": t.created_at.isoformat(), "result": json.loads(t.result_json) if t.result_json else None} for t in rows]
+    return [{"id": str(t.id), "title": t.title, "agent": t.agent_slug, "status": t.status.value, "attempts": t.iteration_count, "outcome": json.loads(t.outcome_json) if t.outcome_json else None, "created_at": t.created_at.isoformat(), "result": json.loads(t.result_json) if t.result_json else None} for t in rows]
 
 
 @router.get('/action-centre')
@@ -125,3 +125,33 @@ async def action_centre(
                    'start': a.scheduled_start.isoformat(), 'postcode': a.postcode, 'weather_suitable': a.weather_suitable} for a,j,c in visits],
         'deliveries': [{'id': str(n.id), 'title': n.title, 'status': n.status.value, 'error': n.last_error,
                         'created_at': n.created_at.isoformat()} for n in emails]}
+
+
+from pydantic import BaseModel, Field
+from typing import Literal
+
+class WorkOutcomeIn(BaseModel):
+    result: Literal["helpful", "not_helpful", "not_used", "inconclusive"]
+    notes: str = Field(min_length=10, max_length=2000)
+    evidence_reference: str = Field(min_length=3, max_length=200)
+
+
+@router.post("/employee-work/{task_id}/outcome")
+async def review_work(task_id: UUID, body: WorkOutcomeIn,
+                      db: Annotated[AsyncSession, Depends(get_db)],
+                      user: Annotated[User, Depends(get_current_admin_writer)]) -> dict:
+    import json
+    from datetime import UTC, datetime
+    from app.models.orchestration import AgentTask, TaskStatus
+    from app.services.audit import record_audit
+    task = await db.get(AgentTask, task_id, with_for_update=True)
+    if not task or task.action_key != "employee_execution":
+        raise HTTPException(404, "Employee work not found")
+    if task.status != TaskStatus.COMPLETED:
+        raise HTTPException(409, "Review completed work only")
+    outcome = {**body.model_dump(), "basis": "owner_reported", "reviewed_at": datetime.now(UTC).isoformat()}
+    task.outcome_json = json.dumps(outcome)
+    await record_audit(db, actor_type="user", actor_id=str(user.id), action="employee.outcome_reviewed",
+                       entity_type="agent_task", entity_id=task.id, detail=outcome)
+    await db.commit()
+    return outcome

@@ -36,6 +36,7 @@ class AgentTask(Base):
     title: Mapped[str] = mapped_column(String(255))
     payload_json: Mapped[str] = mapped_column(Text, default="{}")
     result_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    outcome_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     iteration_count: Mapped[int] = mapped_column(Integer, default=0)
     max_iterations: Mapped[int] = mapped_column(Integer, default=3)
     created_at: Mapped[datetime] = mapped_column(

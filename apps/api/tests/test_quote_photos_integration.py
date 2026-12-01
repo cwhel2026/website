@@ -105,6 +105,15 @@ def test_photos_attach_without_changing_the_estimate(monkeypatch, tmp_path):
         image = client.get(f"/api/v1/quotation-photos/{token}/{photo_id}")
         assert image.status_code == 200
         assert image.headers["content-type"].startswith("image/jpeg")
+        assert _count("SELECT COUNT(*) FROM quote_photos WHERE image_bytes IS NOT NULL") >= 1
+        # Disk loss/redeployment must not affect new uploads.
+        import shutil
+        shutil.rmtree(tmp_path, ignore_errors=True)
+        assert client.get(f"/api/v1/quotation-photos/{token}/{photo_id}").content == image.content
+        duplicate = client.post("/api/v1/quotation-photos", files={"files": ("same.jpg", _jpeg(), "image/jpeg")}).json()
+        duplicate_token, duplicate_id = duplicate["token"], duplicate["photos"][0]["id"]
+        assert client.delete(f"/api/v1/quotation-photos/{duplicate_token}/{duplicate_id}").status_code == 200
+        assert client.get(f"/api/v1/quotation-photos/{token}/{photo_id}").content == image.content
         assert client.get(f"/api/v1/quotation-photos/not-a-real-token/{photo_id}").status_code == 404
 
         submitted = client.post(

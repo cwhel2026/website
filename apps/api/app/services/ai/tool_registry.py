@@ -332,7 +332,7 @@ async def run_tool(db: AsyncSession, name: str, args: dict | None = None, *, age
         work = []
         for row in rows:
             result = json.loads(row.result_json) if row.result_json else {}
-            work.append({"id": str(row.id), "title": row.title, "status": row.status.value, "attempts": row.iteration_count, "summary": result.get("summary", result.get("error")), "campaign_id": result.get("campaign_id"), "plan": result.get("plan"), "items": result.get("items"), "evidence": result.get("evidence")})
+            work.append({"id": str(row.id), "title": row.title, "status": row.status.value, "attempts": row.iteration_count, "summary": result.get("summary", result.get("error")), "campaign_id": result.get("campaign_id"), "plan": result.get("plan"), "outcome": json.loads(row.outcome_json) if row.outcome_json else None, "items": result.get("items"), "evidence": result.get("evidence")})
         return {"work": work}
     if name == "meta_delivery_estimate":
         from app.services.marketing.meta.delivery_estimates import fetch_delivery_estimate

@@ -84,7 +84,7 @@ async def execute_work(db, task):
         from app.models.jobs import Job
         from app.models.crm import Customer, CustomerProperty
         from app.models.weather import ProductProfile
-        from app.services.scheduling_engine import propose_two_stage_slots
+        from app.services.scheduling_engine import propose_multi_day_plan
         from dataclasses import asdict
         job = await db.scalar(select(Job).join(Customer, Customer.id == Job.customer_id).where(Job.reference == payload['job_reference'], Customer.is_test.is_(False)))
         if not job:
@@ -93,10 +93,10 @@ async def execute_work(db, task):
         product = await db.scalar(select(ProductProfile).where(ProductProfile.is_active.is_(True)).limit(1))
         if not prop or prop.latitude is None or prop.longitude is None or not product:
             raise ValueError("Property location and product weather rules required")
-        prep, coat = await propose_two_stage_slots(db, job=job, lat=prop.latitude, lon=prop.longitude, product_profile=product)
-        return {"kind": kind, "summary": f"Prepared live-weather proposals for {job.reference}; {len(prep)} preparation and {len(coat)} coating options. No dates reserved.",
-                "items": [{"title": job.reference, "detail": "Review preparation and coating together; verify travel gaps before reserving.", "href": "/dashboard/calendar"}],
-                "evidence": {"preparation": [asdict(x) for x in prep], "coating": [asdict(x) for x in coat]}, "external_actions": False}
+        plan = await propose_multi_day_plan(db, job=job, lat=float(prop.latitude), lon=float(prop.longitude), product_profile=product)
+        return {"kind": kind, "summary": f"Reviewed a multi-day plan for {job.reference}. " + ("Complete proposal saved; no dates reserved." if plan["complete"] else plan["reason"]),
+                "items": [{"title": job.reference, "detail": "Review every visit and travel gap before booking.", "href": "/dashboard/calendar"}],
+                "evidence": plan, "external_actions": False}
     if kind == "campaign":
         from app.services.ai.commercial_plan import plan_campaign, scenario_reach
         evidence = await collect_evidence(db, ("marketing_budget_policy", "marketing_capacity", "marketing_weekly_spend", "finance_cashflow", "marketing_integrations", "marketing_experiments"))

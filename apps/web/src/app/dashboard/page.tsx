@@ -90,15 +90,16 @@ export default function DashboardOverviewPage() {
     }
 
     void Promise.all([
-      load<Director>("/api/v1/business-director/overview",setDirector,"Director signals"),
-      load<Command>("/api/v1/analytics/command-centre", setCommand, "Command centre"),
-      load<Quotation[]>("/api/v1/quotations", (q) => setQuotes(q), "Quotations"),
-      load<Enquiry[]>("/api/v1/crm/enquiries", (e) => setEnquiries(e), "Enquiries"),
-      load<Analytics>("/api/v1/analytics/overview", setAnalytics, "Analytics"),
+      load<{sections: {director?:Director; command?:Command; quotes?:Quotation[]; enquiries?:Enquiry[]; analytics?:Analytics; invoices?:Invoice[]; approvals?:Approval[]}; errors:string[]}>("/api/v1/analytics/dashboard", ({sections:s,errors:e}) => {
+        if(s.director) setDirector(s.director); if(s.command) setCommand(s.command);
+        if(s.quotes) setQuotes(s.quotes); if(s.enquiries) setEnquiries(s.enquiries);
+        if(s.analytics) setAnalytics(s.analytics); if(s.invoices) setInvoices(s.invoices);
+        if(s.approvals) setApprovals(s.approvals);
+        const labels:Record<string,string>={director:"Director signals",command:"Command centre",quotes:"Quotations",enquiries:"Enquiries",analytics:"Analytics",invoices:"Invoices",approvals:"Approvals"};
+        setErrors(old=>[...old,...e.map(x=>labels[x]??x)]);
+      }, "Dashboard"),
       load<FinanceStatus>("/api/v1/finance/status", setFinance, "Finance status"),
       load<MarketingOverview>("/api/v1/marketing/surfacecoat/overview", setMarketing, "Marketing"),
-      load<Invoice[]>("/api/v1/finance/invoices", (i) => setInvoices(i), "Invoices"),
-      load<Approval[]>("/api/v1/approvals", (a) => setApprovals(a.filter((x) => x.status === "pending")), "Approvals"),
       load<Watchdog>("/api/v1/finance/insights/watchdog", setWatchdog, "Integration health"),
     ]).then(() => { if (active) { setLoading(false); setUpdated(new Date()); } });
     return () => { active = false; };

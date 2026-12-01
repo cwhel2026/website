@@ -619,12 +619,13 @@ def purge_quote_photos(self) -> dict:
     run = start_run(session, "purge_quote_photos", dedupe_key=None, worker_id=_worker_id())
     try:
         from app.database import SessionLocal as AsyncSessionLocal
-        from app.services.quote_photos import purge_expired_quote_photos
+        from app.services.quote_photos import purge_expired_quote_photos, cleanup_legacy_photo_files
 
         async def _purge():
             async with AsyncSessionLocal() as adb:
                 removed = await purge_expired_quote_photos(adb)
                 await adb.commit()
+                await cleanup_legacy_photo_files(adb)
                 return removed
 
         removed = asyncio.run(_purge())
