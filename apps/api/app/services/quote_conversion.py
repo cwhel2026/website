@@ -41,8 +41,8 @@ INTENTION_LABELS = {
 
 FOLLOW_UP_TITLES = {
     FLEXIBLE_BOOKING: "Contact customer to agree discounted price and area-matched dates",
-    REPAIR_REVIEW_REQUESTED: "Contact customer, request repair photos if needed, confirm fixed quotation",
-    READY_TO_BOOK: "Contact customer to agree a restoration visit",
+    REPAIR_REVIEW_REQUESTED: "Review customer photographs and confirm fixed repair quotation",
+    READY_TO_BOOK: "Review driveway photographs, confirm final price and agree restoration dates",
     CALLBACK_REQUESTED: "Return the customer's callback request",
     ESTIMATE_REQUESTED: "Follow up the saved estimate",
 }
