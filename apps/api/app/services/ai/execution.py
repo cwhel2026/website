@@ -103,6 +103,8 @@ async def execute_work(db, task):
     if kind == "finance_review" and task.assigned_by == "scheduled_review":
         from app.services.finance.payment_reserves import queue_receipt_reserve_alerts
         evidence["receipt_alerts_queued"] = await queue_receipt_reserve_alerts(db)
+        from app.services.finance.accountant_reminders import queue_accountant_reminders
+        evidence["accountant_alerts_queued"] = await queue_accountant_reminders(db)
     return await review_evidence(db, task, kind, evidence)
 
 
