@@ -93,6 +93,10 @@ async def execute_work(db, task):
         return await review_evidence(db, task, kind, evidence)
     names = ("payment_reserve_review", "revenue_objectives", "completed_job_cost_evidence", "finance_summary", "finance_cashflow", "finance_tax_reserves", "pricing_profile") if kind == "finance_review" else ("revenue_objectives", "commercial_pipeline_evidence", "jobs_next_week", "wash_pending_coat", "rain_risk_coating", "quotations_awaiting", "marketing_capacity")
     evidence = await collect_evidence(db, names)
+    if kind == "finance_review":
+        from app.services.finance.director_memory import director_memory
+        async with db.begin_nested():
+            evidence["director_memory"] = await director_memory(db)
     if kind == "finance_review" and task.assigned_by == "scheduled_review":
         from app.services.finance.payment_reserves import queue_receipt_reserve_alerts
         evidence["receipt_alerts_queued"] = await queue_receipt_reserve_alerts(db)
