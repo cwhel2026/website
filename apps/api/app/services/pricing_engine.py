@@ -204,12 +204,12 @@ async def calculate_quotation(
             coating_charge = money(total_area * coat_rate)
 
     minimum_job = _rule_amount(rules, PricingRuleType.MINIMUM_JOB)
-    if minimum_job is None:
+    if minimum_job is None and not approved:
         raise ValueError("No minimum job charge configured on the active pricing profile")
     territory_minimum = (
         data.territory.minimum_job_value_gbp if data.territory else Decimal("0")
     )
-    effective_minimum = minimum_job if approved else max(minimum_job, territory_minimum)
+    effective_minimum = Decimal("0") if approved else max(minimum_job, territory_minimum)
 
     # Minimum applies to the works (surface + washing + coating) before travel.
     # Travel is added afterwards. This order is intentional and matches the previous engine.
@@ -405,8 +405,8 @@ async def calculate_quotation(
             "policy_source": "owner_configured" if configured_discount_policy else "approved_defaults",
         },
         "minimum_rule": (
-            "Works subtotal is raised to the greater of the pricing-rule minimum "
-            "and the territory minimum. Travel is added after that. "
+            ("Approved restoration has no minimum job charge. " if approved else "Works subtotal is raised to the greater of the pricing-rule minimum and the territory minimum. ") +
+            "Travel is added after that. "
             "The amount the customer pays is then rounded up to the next £5. "
             "VAT is added before that rounding only when the company is VAT registered "
             "on the pricing date."
