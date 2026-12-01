@@ -724,96 +724,52 @@ function QuoteResultCard({
   result: ProvisionalQuotation;
   onChoose: (intention: QuoteState["intention"]) => void;
 }) {
+  const repairs = Number(result.repair_allowance_gbp ?? 0) > 0;
+  const money = (value: string | number | null | undefined) => "£" + Number(value ?? 0).toFixed(2);
+  const cleanTitle = (title: string) => title.replace(/Marl Coatings |Creteprint /g, "");
   return (
-    <div className="text-center text-brand-ink">
-      <p className="text-sm tracking-wide text-brand-ink/70">Your estimated quotation</p>
-
-      <p className="mt-2 font-display text-4xl font-semibold">
-        £{Number(result.total_gbp).toFixed(2)}
-        {result.vat_applied ? (
-          <span className="text-base font-normal text-brand-ink/60"> including VAT</span>
-        ) : null}
-      </p>
-      <dl className="mx-auto mt-5 max-w-md space-y-2 rounded-md border border-brand-line bg-white p-4 text-left text-sm">
-        <div className="flex justify-between gap-2"><dt>Original restoration price</dt><dd className="font-semibold">£{Number(result.original_total_gbp ?? result.total_gbp).toFixed(2)}</dd></div>
-        <div className="flex justify-between gap-2"><dt>Surface area discount ({Number(result.discount_percent ?? 0)}%)</dt><dd className="font-semibold text-restore-dark">−£{Number(result.discount_saving_gbp ?? 0).toFixed(2)}</dd></div>
-        <div className="flex justify-between gap-2"><dt>Discounted restoration price</dt><dd className="font-semibold">£{Number(result.restoration_discounted_gbp ?? result.total_gbp).toFixed(2)}</dd></div>
-        {result.repair_condition_label && (
-          <div className="flex justify-between gap-2"><dt>Provisional repair allowance{result.repair_allowance_gbp && Number(result.repair_allowance_gbp) > 0 ? " (subject to assessment)" : ""}</dt><dd className="font-semibold">£{Number(result.repair_allowance_gbp ?? 0).toFixed(2)}</dd></div>
-        )}
-        <div className="flex justify-between gap-2 border-t border-brand-line pt-2 font-semibold"><dt>Total estimated quotation</dt><dd>£{Number(result.total_gbp).toFixed(2)}</dd></div>
-      </dl>
-      {Number(result.repair_allowance_gbp ?? 0) > 0 && (
-        <p className="mx-auto mt-4 max-w-md rounded-md bg-brand-paper p-4 text-left text-sm leading-relaxed">
-          <strong>Happy with your estimated quotation?</strong> Simply send us your details and a member of our team will be in touch.
-          We’ll discuss any necessary repairs and may request a few photographs of your driveway to assess the damage and
-          confirm your final price before arranging your booking. All repair costs are provisional until assessed.
-        </p>
-      )}
-      <div className="mx-auto mt-6 h-1 w-16 rounded-full bg-brand-gold" />
-      <ul className="mx-auto mt-6 max-w-md space-y-3 text-left text-sm">
-        {result.included.map((item) => (
-          <li key={item.title}>
-            <p className="font-semibold">{item.title}</p>
-            <p className="text-brand-ink/70">{item.detail}</p>
-          </li>
-        ))}
-      </ul>
-      <ul className="mx-auto mt-6 max-w-md space-y-3 text-left text-sm">
-        {result.visits.map((item) => (
-          <li key={item.title} className="rounded-md border border-brand-gold/50 bg-white px-3 py-2">
-            <p className="font-semibold">{item.title}</p>
-            <p className="text-brand-ink/70">{item.detail}</p>
-          </li>
-        ))}
-      </ul>
-      {result.requires_review && (
-        <div className="mx-auto mt-6 max-w-md rounded-md border border-amber-500 bg-amber-50 p-4 text-left text-sm text-amber-950">
-          <p className="font-semibold">Quotation review</p>
-          <p className="mt-1">Any proposed repair allowance must be reviewed before we confirm a fixed quotation or booking.</p>
-        </div>
-      )}
-      <p className="mx-auto mt-6 max-w-md text-sm leading-relaxed text-brand-ink/75">{result.repairs_note}</p>
-      <p className="mx-auto mt-3 max-w-md text-sm leading-relaxed text-brand-ink/75">{result.customer_note}</p>
-      <div className="mx-auto mt-8 flex max-w-md flex-col gap-3 text-left">
-        {Number(result.repair_allowance_gbp ?? 0) > 0 ? (
-          <>
-            <button type="button" onClick={() => onChoose("repair_review_requested")} className="w-full rounded-md bg-brand-gold px-6 py-4 text-base font-semibold text-brand-ink hover:brightness-95">Happy with my estimated price</button>
-            <button type="button" onClick={() => onChoose("callback_requested")} className="w-full rounded-md border border-brand-ink bg-white px-6 py-4 text-base font-semibold text-brand-ink">Request a callback</button>
-          </>
-        ) : (
-          <>
-        <button
-          type="button"
-          onClick={() => onChoose("ready_to_book")}
-          className="w-full rounded-md bg-brand-gold px-6 py-4 text-base font-semibold text-brand-ink hover:brightness-95"
-        >
-          Happy with my price
-        </button>
-        <div className="rounded-md border border-brand-gold bg-brand-paper p-4">
-          <h3 className="font-display text-xl font-semibold">Flexible on dates? Save on your restoration.</h3>
-          <p className="mt-2 text-sm">If you're happy to arrange your restoration for when we're already working in your area, we'll offer you a discounted price.</p>
-          <p className="mt-2 text-sm">Our team will contact you personally to discuss available dates and your reduced price.</p>
-          <button type="button" onClick={() => onChoose("flexible_booking")} className="mt-4 w-full rounded-md bg-brand-gold px-4 py-3 font-semibold">Request a discounted price</button>
-          <p className="mt-2 text-xs">No obligation to book.</p>
-        </div>
-        <button
-          type="button"
-          onClick={() => onChoose("callback_requested")}
-          className="w-full rounded-md border border-brand-ink bg-white px-6 py-4 text-base font-semibold text-brand-ink"
-        >
-          Request a callback
-        </button>
-        <button
-          type="button"
-          onClick={() => onChoose("estimate_requested")}
-          className="w-full rounded-md border border-brand-ink bg-white px-6 py-4 text-base font-semibold text-brand-ink"
-        >
-          Email me my estimate
-        </button>
-          </>
-        )}
+    <div className="mx-auto max-w-md space-y-4 text-brand-ink">
+      <div className="text-center">
+        <p className="text-sm font-semibold tracking-wide">Your SurfaceCoat quotation</p>
+        <p className="mt-2 font-display text-4xl font-semibold">{money(result.total_gbp)}</p>
+        {result.vat_applied && <p className="text-xs">Including VAT</p>}
+        {Number(result.discount_percent ?? 0) > 0 && <p className="mt-2 text-sm font-semibold text-restore-dark">{Number(result.discount_percent)}% volume discount · You save {money(result.discount_saving_gbp)}</p>}
+        {!repairs && <p className="mt-2 text-sm">Fixed restoration price based on your supplied measurements.</p>}
       </div>
+      {repairs && <dl className="space-y-2 rounded-md border border-brand-line p-3 text-sm">
+        <div className="flex justify-between gap-2"><dt>Fixed restoration price</dt><dd>{money(result.restoration_discounted_gbp)}</dd></div>
+        <div className="flex justify-between gap-2"><dt>Included repair allowance</dt><dd>{money(result.repair_allowance_gbp)}</dd></div>
+      </dl>}
+      <div className="rounded-md bg-brand-paper p-3 text-sm">
+        <p className="font-semibold">{repairs ? "Let's confirm your repairs" : "Ready to transform your driveway?"}</p>
+        <p className="mt-1">{repairs ? "Your quotation includes a repair allowance. Send us your details and photographs so we can confirm your final price." : "Send us your details and we'll be in touch to arrange your restoration."}</p>
+        {result.requires_review && !repairs && <p className="mt-1">Our team will review your quotation before confirming your booking.</p>}
+      </div>
+      <button type="button" onClick={() => onChoose(repairs ? "repair_review_requested" : "ready_to_book")} className="w-full rounded-md bg-brand-gold px-4 py-4 font-semibold">{repairs ? "Confirm my repair costs" : "Happy with my price"}</button>
+      <button type="button" onClick={() => onChoose("callback_requested")} className="w-full rounded-md border border-brand-ink bg-white px-4 py-3 font-semibold">Request a callback</button>
+      <div className="text-sm">
+        <h3 className="font-semibold">Your price includes</h3>
+        <ul className="mt-2 space-y-1">{result.included.map(item => <li key={item.title}>✓ {cleanTitle(item.title)}</li>)}</ul>
+      </div>
+      <details className="border-t border-brand-line pt-3 text-sm">
+        <summary className="cursor-pointer font-semibold">View price breakdown</summary>
+        <dl className="mt-3 space-y-2">
+          <div className="flex justify-between"><dt>Original restoration price</dt><dd>{money(result.original_total_gbp ?? result.total_gbp)}</dd></div>
+          <div className="flex justify-between"><dt>Surface area discount</dt><dd>{money(result.discount_saving_gbp)}</dd></div>
+          <div className="flex justify-between"><dt>Discounted restoration price</dt><dd>{money(result.restoration_discounted_gbp ?? result.total_gbp)}</dd></div>
+          {repairs && <div className="flex justify-between"><dt>Repair allowance (subject to review)</dt><dd>{money(result.repair_allowance_gbp)}</dd></div>}
+          <div className="flex justify-between font-semibold"><dt>Total quotation</dt><dd>{money(result.total_gbp)}</dd></div>
+        </dl>
+      </details>
+      <details className="border-t border-brand-line pt-3 text-sm">
+        <summary className="cursor-pointer font-semibold">How your restoration works</summary>
+        <ul className="mt-3 space-y-2">{result.visits.map(item => <li key={item.title}><p className="font-semibold">{cleanTitle(item.title)}</p><p>{item.detail}</p></li>)}</ul>
+      </details>
+      {!repairs && <details className="border-t border-brand-line pt-3 text-sm">
+        <summary className="cursor-pointer font-semibold">Other options</summary>
+        <button type="button" onClick={() => onChoose("flexible_booking")} className="mt-3 w-full rounded-md border border-brand-line p-3">Request a discounted price (flexible dates)</button>
+        <button type="button" onClick={() => onChoose("estimate_requested")} className="mt-2 w-full rounded-md border border-brand-line p-3">Email me my quotation</button>
+      </details>}
     </div>
   );
 }
@@ -902,13 +858,13 @@ function StepContact({
   }
 
   const title =
-    state.intention === "repair_review_requested" ? "Request your quotation" : state.intention === "ready_to_book"
+    state.intention === "repair_review_requested" ? "Confirm your repair costs" : state.intention === "ready_to_book"
       ? "Send a booking request"
       : state.intention === "callback_requested"
         ? "Request a callback"
         : state.intention === "flexible_booking" ? "Request a discounted price" : "Email me my estimate";
   const submitLabel =
-    state.intention === "repair_review_requested" ? "Request my quotation" : state.intention === "ready_to_book"
+    state.intention === "repair_review_requested" ? "Send my repair review request" : state.intention === "ready_to_book"
       ? "Send my enquiry"
       : state.intention === "callback_requested"
         ? "Request my callback"
