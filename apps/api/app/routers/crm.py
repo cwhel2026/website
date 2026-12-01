@@ -3,8 +3,8 @@ from datetime import UTC, datetime
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import select, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import get_current_admin
@@ -22,8 +22,17 @@ router = APIRouter(prefix="/crm", tags=["crm"])
 async def list_customers(
     db: Annotated[AsyncSession, Depends(get_db)],
     _: Annotated[User, Depends(get_current_admin)],
+    search: str = Query(default="", max_length=200),
+    offset: int = Query(default=0, ge=0),
+    limit: int = Query(default=200, ge=1, le=200),
 ) -> list[Customer]:
-    result = await db.execute(select(Customer).order_by(Customer.created_at.desc()).limit(200))
+    query = select(Customer)
+    if search.strip():
+        term = search.strip()
+        query = query.where(or_(Customer.full_name.icontains(term, autoescape=True),
+                               Customer.email.icontains(term, autoescape=True),
+                               Customer.phone.icontains(term, autoescape=True)))
+    result = await db.execute(query.order_by(Customer.created_at.desc(), Customer.id).offset(offset).limit(limit))
     return list(result.scalars().all())
 
 
@@ -31,8 +40,10 @@ async def list_customers(
 async def list_enquiries(
     db: Annotated[AsyncSession, Depends(get_db)],
     _: Annotated[User, Depends(get_current_admin)],
+    offset: int = Query(default=0, ge=0),
+    limit: int = Query(default=200, ge=1, le=200),
 ) -> list[Enquiry]:
-    result = await db.execute(select(Enquiry).order_by(Enquiry.created_at.desc()).limit(200))
+    result = await db.execute(select(Enquiry).order_by(Enquiry.created_at.desc(), Enquiry.id).offset(offset).limit(limit))
     return list(result.scalars().all())
 
 

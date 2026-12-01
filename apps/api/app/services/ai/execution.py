@@ -14,10 +14,10 @@ from app.models.orchestration import AgentTask, TaskStatus
 from app.models.marketing import RegionalCampaign, CampaignStatus, AdPlatform
 from app.services.audit import record_audit
 
-WORK_ROLES = {"campaign": {"marketing", "personal_assistant"}, "finance_review": {"finance", "personal_assistant"}, "operations_review": {"personal_assistant"}}
+WORK_ROLES = {"campaign": {"marketing", "personal_assistant"}, "finance_review": {"finance", "personal_assistant"}, "operations_review": {"personal_assistant"}, "sales_followups": {"personal_assistant", "marketing"}, "marketing_actions": {"personal_assistant", "marketing"}, "job_plan": {"personal_assistant"}}
 
 
-async def queue_work(db, *, agent_slug, chat_id, request_id, kind, brief, budget_gbp=None):
+async def queue_work(db, *, agent_slug, chat_id, request_id, kind, brief, budget_gbp=None, job_reference=None):
     if kind not in WORK_ROLES or agent_slug not in WORK_ROLES[kind]:
         return {"error": "Employee does not have permission for this work"}
     if not isinstance(brief, str) or not 1 <= len(brief.strip()) <= 4000:
@@ -29,14 +29,19 @@ async def queue_work(db, *, agent_slug, chat_id, request_id, kind, brief, budget
                 raise ValueError()
         except Exception:
             return {"error": "An explicit positive campaign budget is required"}
+    if kind == "job_plan" and (not isinstance(job_reference, str) or not 1 <= len(job_reference) <= 24):
+        return {"error": "Exact job reference required for a job plan"}
+    from app.config import get_settings
+    if get_settings().global_emergency_stop:
+        return {"error": "Emergency stop active"}
     profile = await db.scalar(select(AgentProfile).where(AgentProfile.slug == agent_slug).with_for_update())
     if not profile or profile.is_paused or profile.emergency_stop:
         return {"error": "Employee unavailable or paused"}
-    ident = uuid5(NAMESPACE_URL, f"surfacecoat:employee:{chat_id}:{request_id}:{kind}")
+    ident = uuid5(NAMESPACE_URL, f"surfacecoat:employee:{chat_id}:{request_id}:{kind}:{job_reference or ''}")
     existing = await db.get(AgentTask, ident)
     if existing:
         return {"task_id": str(ident), "status": existing.status.value, "duplicate": True}
-    task = AgentTask(id=ident, agent_slug=agent_slug, assigned_by=f"telegram:{chat_id}", action_key="employee_execution", title=brief[:255], payload_json=json.dumps({"kind": kind, "brief": brief, "budget_gbp": str(budget_gbp) if budget_gbp is not None else None}), status=TaskStatus.QUEUED)
+    task = AgentTask(id=ident, agent_slug=agent_slug, assigned_by=f"telegram:{chat_id}", action_key="employee_execution", title=brief[:255], payload_json=json.dumps({"kind": kind, "brief": brief, "job_reference": job_reference, "budget_gbp": str(budget_gbp) if budget_gbp is not None else None}), status=TaskStatus.QUEUED)
     db.add(task)
     await db.flush()
     await record_audit(db, actor_type="ai_employee", actor_id=agent_slug, action="employee_work_queued", entity_type="agent_task", entity_id=ident, detail={"kind": kind})
@@ -60,6 +65,38 @@ async def execute_work(db, task):
     kind = payload['kind']
     if task.agent_slug not in WORK_ROLES.get(kind, set()):
         raise ValueError("Work permission denied")
+    if kind == "sales_followups":
+        from app.services.ai.customer_actions import sales_queue
+        result = await sales_queue(db)
+        return {"kind": kind, "summary": f"Prepared {len(result['followups'])} open customer actions, oldest due first.",
+                "items": [{"title": f"{x['reference'] or 'Enquiry'} · {x['customer_name']}", "detail": x['title'], "href": x['href']} for x in result['followups']],
+                "evidence": result, "external_actions": False}
+    if kind == "marketing_actions":
+        from app.services.facebook_group_marketing import today_posting_list
+        from app.services.marketing.attributed_performance import attributed_performance
+        groups = await today_posting_list(db)
+        performance = await attributed_performance(db)
+        return {"kind": kind, "summary": "Saved today's verified group opportunities and recorded campaign outcomes for your posting session.",
+                "items": [{"title": "Today's eligible Facebook groups", "detail": "Open groups, check current rules and record your manual shares.", "href": "/dashboard/marketing/facebook-groups"},
+                          {"title": "Campaign performance", "detail": "Compare paid jobs and missing evidence before changing spend.", "href": "/dashboard/marketing/growth-engine"}],
+                "evidence": {"groups": groups, "performance": performance}, "external_actions": False}
+    if kind == "job_plan":
+        from app.models.jobs import Job
+        from app.models.crm import Customer, CustomerProperty
+        from app.models.weather import ProductProfile
+        from app.services.scheduling_engine import propose_two_stage_slots
+        from dataclasses import asdict
+        job = await db.scalar(select(Job).join(Customer, Customer.id == Job.customer_id).where(Job.reference == payload['job_reference'], Customer.is_test.is_(False)))
+        if not job:
+            raise ValueError("Job not found")
+        prop = await db.get(CustomerProperty, job.property_id)
+        product = await db.scalar(select(ProductProfile).where(ProductProfile.is_active.is_(True)).limit(1))
+        if not prop or prop.latitude is None or prop.longitude is None or not product:
+            raise ValueError("Property location and product weather rules required")
+        prep, coat = await propose_two_stage_slots(db, job=job, lat=prop.latitude, lon=prop.longitude, product_profile=product)
+        return {"kind": kind, "summary": f"Prepared live-weather proposals for {job.reference}; {len(prep)} preparation and {len(coat)} coating options. No dates reserved.",
+                "items": [{"title": job.reference, "detail": "Review preparation and coating together; verify travel gaps before reserving.", "href": "/dashboard/calendar"}],
+                "evidence": {"preparation": [asdict(x) for x in prep], "coating": [asdict(x) for x in coat]}, "external_actions": False}
     if kind == "campaign":
         from app.services.ai.commercial_plan import plan_campaign, scenario_reach
         evidence = await collect_evidence(db, ("marketing_budget_policy", "marketing_capacity", "marketing_weekly_spend", "finance_cashflow", "marketing_integrations", "marketing_experiments"))
@@ -94,6 +131,9 @@ async def execute_work(db, task):
 
 
 async def run_next_employee_work(db):
+    from app.config import get_settings
+    if get_settings().global_emergency_stop:
+        return {"processed": 0}
     from app.services.notifications.outbox import enqueue_notification
     task = await db.scalar(select(AgentTask).join(AgentProfile, AgentProfile.slug == AgentTask.agent_slug).where(AgentTask.action_key == 'employee_execution', AgentTask.status == TaskStatus.QUEUED, AgentTask.iteration_count < AgentTask.max_iterations, AgentProfile.is_paused.is_(False), AgentProfile.emergency_stop.is_(False)).order_by(AgentTask.priority.desc(), AgentTask.created_at).limit(1).with_for_update(of=(AgentTask, AgentProfile), skip_locked=True))
     if task is None:

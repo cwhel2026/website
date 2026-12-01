@@ -26,7 +26,9 @@ async def status(db: DB, _: Annotated[User, Depends(get_current_admin)]) -> dict
             "authorized": bool(configured and row and row.refresh_token
                                and row.email == settings.google_workspace_email),
             "email": settings.google_workspace_email,
-            "live_connection_verified": False}
+            "live_connection_verified": False,
+            "customer_request_email_enabled": settings.customer_request_email_enabled,
+            "booking_delivery_enabled": settings.workspace_booking_delivery_enabled}
 
 
 @router.post("/connect")

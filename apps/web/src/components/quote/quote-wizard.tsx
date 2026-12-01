@@ -889,6 +889,7 @@ function StepContact({
           ))}
         </ol>
         <p className="mt-6 text-sm text-brand-ink/75">
+          <p className="mt-3 text-sm">{saved.email_status === "sent" ? "We've emailed your request details to you." : saved.email_status === "queued" ? "An email with your estimate and next steps is queued for delivery. Your request is saved." : "Your request is saved. If an email does not arrive, our team can check it for you."}</p>
           {state.intention === "repair_review_requested"
             ? "This is an estimated quotation request, not a confirmed booking. We'll agree your final price before arranging any visit."
             : "This is a booking request. Your visit is not booked until we agree it with you."}

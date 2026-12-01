@@ -152,15 +152,16 @@ def test_three_actions_save_intent_without_booking_or_fake_email(monkeypatch):
         assert emailed.status_code == 200, emailed.text
         email_body = emailed.json()
         assert email_body["email_sent"] is False
-        assert email_body["email_status"] == "not_sent_smtp_unconfigured"
+        assert email_body["email_status"] == "queued"
         assert "We have emailed" not in email_body["next_steps"]
-        assert "email sending is not connected" in email_body["next_steps"]
+        assert "queued for delivery" in email_body["next_steps"]
         assert email_body["appointment_confirmed"] is False
 
     assert _count("SELECT COUNT(*) FROM jobs") == jobs_before
     assert _count("SELECT COUNT(*) FROM appointments") == appointments_before
     assert _count("SELECT COUNT(*) FROM enquiries WHERE utm_campaign = 'spring-test'") == 3
     assert _count("SELECT COUNT(*) FROM owner_follow_ups") >= 3
+    assert _count("SELECT COUNT(*) FROM notification_outbox WHERE category = 'quotation_acknowledgement'") >= 3
     assert _count("SELECT COUNT(*) FROM notification_outbox WHERE category = 'quotation'") >= 3
     assert _count(
         "SELECT COUNT(*) FROM enquiries WHERE intention = 'ready_to_book' AND priority = 'high' AND utm_campaign = 'spring-test'"

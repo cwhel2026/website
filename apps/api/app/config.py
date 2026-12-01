@@ -74,6 +74,7 @@ class Settings(BaseSettings):
     workspace_booking_delivery_enabled: bool = False
     google_client_id: str | None = None
     google_client_secret: str | None = None
+    customer_request_email_enabled: bool = True
     google_workspace_email: str = "bookings@surfacecoat.co.uk"
     google_redirect_uri: str | None = None
     gocardless_access_token: str | None = None

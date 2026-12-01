@@ -18,6 +18,7 @@ const ROUTES = [
   "/dashboard/advertising",
   "/dashboard/commercial-leads",
   "/dashboard/calendar",
+  "/dashboard/field",
   "/dashboard/customers",
   "/dashboard/quotations",
   "/dashboard/approvals",

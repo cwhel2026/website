@@ -61,6 +61,12 @@ async def approve(
         raise HTTPException(404, "Not found")
     if req.status != ApprovalStatus.PENDING:
         raise HTTPException(400, "Already decided")
+    if req.entity_type == "employee_customer_reply":
+        from app.services.notifications.approved_replies import decide_reply
+        try:
+            await decide_reply(db, req, True)
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from None
     req.status = ApprovalStatus.APPROVED
     req.decided_by_user_id = user.id
     req.decision_note = body.note
@@ -99,6 +105,12 @@ async def reject(
         raise HTTPException(404, "Not found")
     if req.status != ApprovalStatus.PENDING:
         raise HTTPException(400, "Already decided")
+    if req.entity_type == "employee_customer_reply":
+        from app.services.notifications.approved_replies import decide_reply
+        try:
+            await decide_reply(db, req, False)
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from None
     req.status = ApprovalStatus.REJECTED
     req.decided_by_user_id = user.id
     req.decision_note = body.note

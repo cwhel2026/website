@@ -93,3 +93,35 @@ async def employee_work(
     from app.models.orchestration import AgentTask
     rows = (await db.scalars(select(AgentTask).where(AgentTask.action_key == "employee_execution").order_by(AgentTask.created_at.desc()).limit(50))).all()
     return [{"id": str(t.id), "title": t.title, "agent": t.agent_slug, "status": t.status.value, "attempts": t.iteration_count, "created_at": t.created_at.isoformat(), "result": json.loads(t.result_json) if t.result_json else None} for t in rows]
+
+
+@router.get('/action-centre')
+async def action_centre(
+    db: Annotated[AsyncSession, Depends(get_db)],
+    _: Annotated[User, Depends(get_current_admin)],
+) -> dict:
+    from datetime import UTC, datetime, timedelta
+    from app.models.notifications import NotificationOutbox, OutboxStatus
+    from app.models.jobs import Appointment, AppointmentStatus, Job, JobStatus
+    from app.models.crm import Customer
+    from app.services.ai.customer_actions import sales_queue
+    from app.services.notifications.workspace_outbox import CATEGORIES
+    from app.models.approvals import ApprovalRequest, ApprovalStatus
+    from sqlalchemy import func
+    now = datetime.now(UTC)
+    visits = (await db.execute(select(Appointment, Job, Customer)
+        .join(Job, Job.id == Appointment.job_id).join(Customer, Customer.id == Job.customer_id)
+        .where(Appointment.scheduled_start >= now - timedelta(hours=12),
+            Appointment.scheduled_start < now + timedelta(days=2),
+            Appointment.status.in_((AppointmentStatus.CONFIRMED, AppointmentStatus.IN_PROGRESS)),
+            Job.status.not_in((JobStatus.CANCELLED, JobStatus.ON_HOLD)), Customer.is_test.is_(False))
+        .order_by(Appointment.scheduled_start).limit(20))).all()
+    emails = (await db.scalars(select(NotificationOutbox).where(
+        NotificationOutbox.category.in_(CATEGORIES), NotificationOutbox.status.in_((OutboxStatus.PENDING, OutboxStatus.FAILED, OutboxStatus.SENDING)))
+        .order_by(NotificationOutbox.created_at).limit(20))).all()
+    return {'as_of': now.isoformat(), **await sales_queue(db, 10),
+        'pending_approvals': await db.scalar(select(func.count()).select_from(ApprovalRequest).where(ApprovalRequest.status == ApprovalStatus.PENDING)),
+        'visits': [{'id': str(a.id), 'reference': j.reference, 'customer_name': c.full_name, 'type': a.appointment_type.value,
+                   'start': a.scheduled_start.isoformat(), 'postcode': a.postcode, 'weather_suitable': a.weather_suitable} for a,j,c in visits],
+        'deliveries': [{'id': str(n.id), 'title': n.title, 'status': n.status.value, 'error': n.last_error,
+                        'created_at': n.created_at.isoformat()} for n in emails]}

@@ -97,7 +97,8 @@ async def field_jobs_today(
     db: Annotated[AsyncSession, Depends(get_db)],
     _: Annotated[User, Depends(get_current_admin)],
 ) -> list[FieldJobOut]:
-    day_start = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+    from zoneinfo import ZoneInfo
+    day_start = datetime.now(ZoneInfo("Europe/London")).replace(hour=0, minute=0, second=0, microsecond=0)
     day_end = day_start + timedelta(days=1)
     result = await db.execute(
         select(Job, Appointment)
@@ -105,12 +106,20 @@ async def field_jobs_today(
         .where(
             Appointment.scheduled_start >= day_start,
             Appointment.scheduled_start < day_end,
+            Appointment.status.in_((AppointmentStatus.CONFIRMED, AppointmentStatus.IN_PROGRESS, AppointmentStatus.COMPLETED)),
+            Job.status.not_in((JobStatus.CANCELLED, JobStatus.ON_HOLD)),
         )
         .order_by(Appointment.scheduled_start)
         .limit(20)
     )
     out: list[FieldJobOut] = []
+    from app.models.crm import Customer
+    from app.models.quotation_photo import QuotePhotoSet
     for job, appt in result.all():
+        customer = await db.get(Customer, job.customer_id)
+        if not customer or customer.is_test:
+            continue
+        photo_set = await db.scalar(select(QuotePhotoSet).where(QuotePhotoSet.quotation_id == job.quotation_id)) if job.quotation_id else None
         tasks = ["Verify access and water", "Review weather suitability"]
         if appt.appointment_type == AppointmentType.PREPARATION:
             tasks.extend(["Before photos", "Pressure wash", "Record measurements"])
@@ -118,6 +127,9 @@ async def field_jobs_today(
             tasks.extend(["Confirm surface dry", "Before photos", "Apply coating", "After photos"])
         out.append(
             FieldJobOut(
+                appointment_id=appt.id, appointment_status=appt.status,
+                customer_name=customer.full_name, phone=customer.phone,
+                photo_upload_path=f"/quote/photos/{photo_set.token}" if photo_set else None,
                 job_id=job.id,
                 reference=job.reference,
                 status=job.status,
@@ -252,12 +264,14 @@ async def add_appointment(
     from app.models.scheduling import SchedulingSettings
     await db.execute(select(SchedulingSettings).with_for_update())
     settings = await get_scheduling_settings(db)
+    from app.services.visit_duration import visit_durations
+    prep_minutes, coat_minutes = await visit_durations(db, job, settings)
     duration = body.duration_minutes
     if duration is None:
         if body.appointment_type == AppointmentType.PREPARATION:
-            duration = settings.default_prep_duration_minutes
+            duration = prep_minutes
         elif body.appointment_type == AppointmentType.COATING:
-            duration = settings.default_coat_duration_minutes
+            duration = coat_minutes
         else:
             duration = 120
     end = body.scheduled_start + timedelta(minutes=duration)
@@ -455,3 +469,35 @@ async def reschedule_appointment(
     sync_job_status_from_appointments(job, customer_washed_already=job.customer_washed_already)
     await db.commit()
     return (await _jobs_out(db, [job]))[0]
+
+
+class StartVisitIn(BaseModel):
+    access_and_conditions_checked: bool
+    surface_dry_confirmed: bool = False
+
+
+@router.post("/{job_id}/appointments/{appointment_id}/start")
+async def start_visit(job_id: UUID, appointment_id: UUID, body: StartVisitIn,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    user: Annotated[User, Depends(get_current_admin_writer)]) -> dict:
+    from zoneinfo import ZoneInfo
+    from app.services.audit import record_audit
+    job = await db.get(Job, job_id, with_for_update=True)
+    visit = await db.get(Appointment, appointment_id, with_for_update=True)
+    if not job or not visit or visit.job_id != job.id:
+        raise HTTPException(404, "Visit not found")
+    if job.status in (JobStatus.COMPLETED, JobStatus.CANCELLED, JobStatus.ON_HOLD):
+        raise HTTPException(409, "Job is not open for work")
+    if visit.status == AppointmentStatus.IN_PROGRESS:
+        return {"status": "in_progress"}
+    if visit.status != AppointmentStatus.CONFIRMED or visit.scheduled_start.astimezone(ZoneInfo("Europe/London")).date() != datetime.now(ZoneInfo("Europe/London")).date():
+        raise HTTPException(409, "Only today's confirmed visits can be started")
+    if not body.access_and_conditions_checked:
+        raise HTTPException(422, "Check access and on-site weather / surface conditions first")
+    if visit.appointment_type == AppointmentType.COATING and (not body.surface_dry_confirmed or
+            (job.requires_two_stage and not (job.preparation_completed_at or job.customer_washed_already))):
+        raise HTTPException(409, "Preparation and a dry surface must be confirmed before coating")
+    visit.status = AppointmentStatus.IN_PROGRESS
+    await record_audit(db, actor_type="user", actor_id=str(user.id), action="visit.started", entity_type="appointment", entity_id=visit.id)
+    await db.commit()
+    return {"status": "in_progress"}

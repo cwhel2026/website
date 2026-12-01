@@ -23,3 +23,7 @@ def route_employee(text):
         return (), text
     names = {"alex": ("personal_assistant",), "olivia": ("marketing",), "arthur": ("finance",), "both": ("marketing", "finance")}
     return names[match[1].lower()], match[2] or "Introduce yourself and explain what you can help with."
+
+# Customer operations are scoped again at execution, using the trusted Telegram owner.
+TOOLS["marketing"] = TOOLS["marketing"] | frozenset({"find_customer_requests", "customer_request_details", "sales_followup_queue", "update_customer_followup", "draft_customer_reply", "marketing_growth_engine", "marketing_attributed_performance", "marketing_meta_campaign_insights", "facebook_groups_today", "facebook_groups_near_jobs"})
+TOOLS["finance"] = TOOLS["finance"] | frozenset({"find_customer_requests", "customer_request_details", "sales_followup_queue", "job_cost_review"})
