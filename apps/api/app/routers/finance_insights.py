@@ -352,3 +352,20 @@ async def get_reserve_balances(
 ) -> dict:
     from app.services.finance.reserve_ledger import reserve_balances
     return await reserve_balances(db)
+
+
+class SalaryScenarioIn(BaseModel):
+    cash: Decimal = Field(ge=0, le=10000000, decimal_places=2)
+    commitments: Decimal = Field(ge=0, le=10000000, decimal_places=2)
+    reserves: Decimal = Field(ge=0, le=10000000, decimal_places=2)
+    buffer: Decimal = Field(ge=0, le=10000000, decimal_places=2)
+    gross: Decimal = Field(gt=0, le=10000000, decimal_places=2)
+    employer_cost: Decimal = Field(ge=0, le=10000000, decimal_places=2)
+
+@router.post("/salary-scenario")
+async def salary_scenario(
+    body: SalaryScenarioIn,
+    _: Annotated[User, Depends(get_current_admin)],
+) -> dict:
+    from app.services.finance.director_affordability import affordability
+    return affordability(**body.model_dump())
