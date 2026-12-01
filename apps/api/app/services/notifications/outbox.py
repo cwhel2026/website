@@ -139,15 +139,18 @@ async def deliver_telegram_outbox_item(db: AsyncSession, item: NotificationOutbo
     errors: list[str] = []
     last_result: dict | None = None
     delivered_chats = list(payload.get("telegram_chat_ids", []))
+    message_ids = dict(payload.get("telegram_message_ids_by_chat") or {})
     for chat_id in chats:
         if chat_id in delivered_chats:
             continue
         try:
             last_result = await send_message(chat_id=chat_id, text=text[:4096], **({"reply_markup": markup} if markup else {}))
+            message_ids[str(chat_id)] = last_result.get("message_id")
             delivered_chats.append(chat_id)
         except TelegramApiError as exc:
             errors.append(f"{chat_id}: Telegram delivery failed (status={exc.status_code})")
 
+    payload["telegram_message_ids_by_chat"] = message_ids
     payload["telegram_chat_ids"] = delivered_chats
     if last_result:
         payload["telegram_message_id"] = last_result.get("message_id")
