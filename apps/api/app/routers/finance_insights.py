@@ -324,3 +324,31 @@ async def director_financial_memory(
 ) -> dict:
     from app.services.finance.director_memory import director_memory
     return await director_memory(db)
+
+
+from typing import Literal
+
+class ReserveBalanceIn(BaseModel):
+    pot: Literal["corporation_tax", "marketing", "materials", "operating_costs", "equipment", "emergency", "vat", "paye"]
+    balance_gbp: Decimal = Field(ge=0, le=10000000, decimal_places=2)
+
+@router.post("/reserve-balances")
+async def confirm_reserve_balance(
+    body: ReserveBalanceIn,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    user: Annotated[User, Depends(get_current_admin_writer)],
+) -> dict:
+    from app.services.audit import record_audit
+    await record_audit(db, actor_type="user", actor_id=str(user.id),
+        action="reserve_balance_confirmed", entity_type=body.pot,
+        detail={"balance_gbp": str(body.balance_gbp)})
+    await db.commit()
+    return {"pot": body.pot, "confirmed_gbp": str(body.balance_gbp), "transfer_executed": False}
+
+@router.get("/reserve-balances")
+async def get_reserve_balances(
+    db: Annotated[AsyncSession, Depends(get_db)],
+    _: Annotated[User, Depends(get_current_admin)],
+) -> dict:
+    from app.services.finance.reserve_ledger import reserve_balances
+    return await reserve_balances(db)
