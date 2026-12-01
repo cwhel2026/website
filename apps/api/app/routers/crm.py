@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import select, or_
+from sqlalchemy import select, or_, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import get_current_admin
@@ -139,3 +139,70 @@ def followup_draft(kind: str) -> str:
     if kind == "callback_requested":
         return "Thanks for requesting a callback from SurfaceCoat. Please let us know a convenient time to speak."
     return "Thanks for your enquiry with SurfaceCoat. Please let us know if you have any questions about your estimate."
+
+
+from pydantic import BaseModel, EmailStr, Field
+from fastapi import Request
+from sqlalchemy import text
+from app.rate_limit import limiter
+from app.models.service import SurfaceType
+from app.services.notifications.outbox import enqueue_notification
+
+
+class MeasuringVisitRequest(BaseModel):
+    full_name: str = Field(min_length=2, max_length=200)
+    email: EmailStr
+    phone: str = Field(min_length=8, max_length=40)
+    address_line1: str = Field(min_length=3, max_length=255)
+    town: str = Field(default="", max_length=120)
+    postcode: str = Field(min_length=3, max_length=12)
+    surface_type: SurfaceType
+
+
+@router.post("/measuring-visits")
+@limiter.limit("5/minute")
+async def request_measuring_visit(
+    request: Request, body: MeasuringVisitRequest,
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> dict:
+    if sum(ch.isdigit() for ch in body.phone) < 8:
+        raise HTTPException(status_code=422, detail="Please enter a valid telephone number")
+    territory = await resolve_territory_for_postcode(db, body.postcode, body.town)
+    if territory is None:
+        raise HTTPException(status_code=422, detail="Please contact us to check coverage")
+    # Serialize repeat submissions for this mailbox; no customer data returned.
+    await db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:key))"), {"key": str(body.email).lower()})
+    customer = await db.scalar(select(Customer).where(func.lower(Customer.email) == str(body.email).lower()))
+    if customer is None:
+        customer = await upsert_customer(db, email=str(body.email), phone=body.phone,
+            full_name=body.full_name, source="website")
+    prop = await ensure_property(db, customer=customer, address_line1=body.address_line1,
+        address_line2=None, town=body.town, postcode=body.postcode, territory_id=territory.id)
+    existing = await db.scalar(select(Enquiry.id).where(Enquiry.customer_id == customer.id,
+        Enquiry.property_id == prop.id, Enquiry.intention == "measuring_visit_requested",
+        Enquiry.stage == PipelineStage.NEW_ENQUIRY).limit(1))
+    if existing:
+        await db.commit()
+        return {"received": True}
+    enquiry = Enquiry(customer_id=customer.id, property_id=prop.id, surface_type=body.surface_type,
+        intention="measuring_visit_requested", stage=PipelineStage.NEW_ENQUIRY,
+        callback_phone=body.phone, message="Customer needs a measuring visit before quotation.",
+        utm_source="website", email_delivery="queued")
+    db.add(enquiry)
+    await db.flush()
+    db.add(OwnerFollowUp(enquiry_id=enquiry.id, customer_id=customer.id,
+        kind="measuring_visit_requested", title="Contact customer to arrange measuring visit",
+        due_at=datetime.now(UTC)))
+    subject = "Your SurfaceCoat measuring visit request"
+    message = "Thank you for requesting a measuring visit. Our team will contact you to agree a suitable date. No visit is booked yet."
+    await enqueue_notification(db, channel="workspace_email", category="measuring_visit_acknowledgement",
+        title=subject, body=message, dedupe_key=f"measuring-email:{enquiry.id}",
+        payload={"recipient": str(body.email), "subject": subject, "body": message, "enquiry_id": str(enquiry.id)})
+    alert = await enqueue_notification(db, channel="telegram", category="measuring_visit",
+        title="New measuring visit request", body="\n".join([body.full_name, body.phone, str(body.email),
+        body.address_line1, body.town, body.postcode, body.surface_type.value,
+        "Contact customer to arrange a visit. No quotation or booking yet."]),
+        dedupe_key=f"measuring-telegram:{enquiry.id}")
+    enquiry.telegram_outbox_id = alert.id
+    await db.commit()
+    return {"received": True}
