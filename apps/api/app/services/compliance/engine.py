@@ -11,17 +11,24 @@ from app.models.company import CompanyProfile, PayrollStatus, VatStatus
 from app.models.compliance import ComplianceObligation, ComplianceStatus
 
 
-def _accounts_due(inc: date, ref_month: int, ref_day: int) -> date:
-    """Companies House accounts due 9 months after ARD."""
-    try:
-        ard = date(inc.year if inc.month <= ref_month else inc.year + 1, ref_month, ref_day)
-    except ValueError:
-        ard = date(inc.year, ref_month, min(ref_day, 28))
-    return ard + timedelta(days=9 * 30)
+def add_months(value: date, months: int) -> date:
+    from calendar import monthrange
+    year, month = divmod(value.year * 12 + value.month - 1 + months, 12)
+    month += 1
+    return date(year, month, min(value.day, monthrange(year, month)[1]))
+
+
+def _accounts_due(inc: date, ref_month: int, ref_day: int) -> date | None:
+    # Only standard first accounting reference dates can be inferred.
+    from calendar import monthrange
+    anniversary = add_months(inc, 12)
+    if ref_month != anniversary.month or ref_day != monthrange(anniversary.year, anniversary.month)[1]:
+        return None
+    return add_months(inc, 21)
 
 
 def _confirmation_statement_due(inc: date) -> date:
-    return inc + timedelta(days=365)
+    return add_months(inc, 12) - timedelta(days=1) + timedelta(days=14)
 
 
 async def refresh_compliance_calendar(db: AsyncSession) -> list[ComplianceObligation]:
@@ -51,7 +58,7 @@ async def refresh_compliance_calendar(db: AsyncSession) -> list[ComplianceObliga
             "slug": "corporation_tax_return",
             "title": "Corporation tax return (CT600)",
             "plain_language": (
-                "Tell HMRC your company profits and pay corporation tax — usually within 12 months of your accounting period end."
+                "File the company tax return within 12 months of the applicable accounting period end. Payment has a separate deadline."
             ),
             "why_it_matters": "Penalties accrue for late returns and late payment.",
             "source_url": "https://www.gov.uk/corporation-tax",
@@ -127,13 +134,12 @@ async def refresh_compliance_calendar(db: AsyncSession) -> list[ComplianceObliga
                     prof.accounting_reference_month,
                     prof.accounting_reference_day or 28,
                 )
-            elif spec["slug"] == "corporation_tax_return" and prof.accounting_reference_month:
-                due = _accounts_due(
-                    prof.incorporation_date,
-                    prof.accounting_reference_month,
-                    prof.accounting_reference_day or 28,
-                ) + timedelta(days=30)
+            # Corporation Tax periods may differ from statutory accounts periods.
+            # Do not infer a tax deadline from incorporation or an ARD alone.
 
+        if ob.status in {ComplianceStatus.SUBMITTED, ComplianceStatus.ACCEPTED, ComplianceStatus.COMPLETED, ComplianceStatus.PAYMENT_REQUIRED, ComplianceStatus.AWAITING_APPROVAL, ComplianceStatus.NOT_APPLICABLE}:
+            out.append(ob)
+            continue
         ob.due_date = due
         if due is None:
             ob.status = ComplianceStatus.INFO_REQUIRED
@@ -155,7 +161,7 @@ async def upcoming_reminders(db: AsyncSession, within_days: int = 90) -> list[di
     horizon = today + timedelta(days=within_days)
     rows: list[dict] = []
     for ob in sorted(obligations, key=lambda x: (x.due_date or date.max, x.sort_order)):
-        if ob.due_date and ob.due_date <= horizon:
+        if ob.status not in {ComplianceStatus.COMPLETED, ComplianceStatus.ACCEPTED, ComplianceStatus.NOT_APPLICABLE, ComplianceStatus.SUBMITTED} and ob.due_date and ob.due_date <= horizon:
             days_left = (ob.due_date - today).days
             rows.append(
                 {
