@@ -141,6 +141,7 @@ const IDEMPOTENCY_KEY = "rmd_quote_idempotency";
 export function QuoteWizard() {
   const searchParams = useSearchParams();
   const [step, setStep] = useState(0);
+  const [measuringVisit, setMeasuringVisit] = useState(false);
   const [state, setState] = useState<QuoteState>(() => defaultState(searchParams.get("postcode") ?? ""));
   
   const [loading, setLoading] = useState(false);
@@ -366,6 +367,7 @@ export function QuoteWizard() {
     await calculateProvisional();
   }
 
+  if (measuringVisit) return <MeasuringVisitForm state={state} onBack={() => setMeasuringVisit(false)} />;
   return (
     <div className="quote-journey bg-brand-paper pb-16">
       <div className="site-container py-8 md:py-14">
@@ -411,7 +413,7 @@ export function QuoteWizard() {
           )}
           {step === 1 && <StepSurface state={state} patch={patch} />}
           {step === 2 && (
-            <StepMeasurements state={state} patch={patch} totalSqm={totalSqm} />
+            <><StepMeasurements state={state} patch={patch} totalSqm={totalSqm} /><div className="mt-5 rounded-md bg-brand-paper p-4"><h3 className="font-semibold">Struggling to measure your driveway?</h3><p className="mt-2 text-sm">We can arrange a visit to measure your surface and provide a quotation.</p><button type="button" className="btn-secondary mt-3 w-full" onClick={() => setMeasuringVisit(true)}>Request a measuring visit</button></div></>
           )}
           {step === 3 && <StepCondition state={state} patch={patch} />}
           {step === 4 && <StepPrep state={state} patch={patch} />}
@@ -988,4 +990,32 @@ function MessagingHandoff({ reference, total }: { reference: string; total: stri
     </div> : <p className="mt-3 text-sm">Your enquiry is saved. Our team will contact you to arrange photo review.</p>}
     <p className="mt-3 text-xs">No payment or booking is confirmed at this stage.</p>
   </section>;
+}
+
+
+function MeasuringVisitForm({state, onBack}: {state: QuoteState; onBack: () => void}) {
+  const [details, setDetails] = useState({full_name: state.full_name, email: state.email, phone: state.phone, address_line1: state.address_line1, town: state.town, postcode: state.postcode});
+  const [busy, setBusy] = useState(false);
+  const [received, setReceived] = useState(false);
+  const [error, setError] = useState("");
+  async function submit() {
+    if (busy) return;
+    setBusy(true); setError("");
+    try {
+      await apiPost("/api/v1/crm/measuring-visits", {...details, surface_type: state.surface_type});
+      setReceived(true);
+    } catch (err) { setError(err instanceof Error ? err.message : "Please try again."); }
+    finally { setBusy(false); }
+  }
+  return <div className="site-container py-8"><div className="mx-auto max-w-md rounded-md border border-brand-line bg-white p-5">
+    {received ? <><h2 className="font-display text-2xl">Measuring visit requested</h2><p className="mt-3">Thank you. Our team will contact you to arrange a suitable date. No visit is booked yet.</p><Link href="/" className="btn-secondary mt-4">Return to homepage</Link></> :
+    <form onSubmit={e => {e.preventDefault(); void submit();}} className="space-y-4">
+      <h2 className="font-display text-2xl">Request a measuring visit</h2>
+      <p className="text-sm">Send us your details and we will contact you to arrange a visit.</p>
+      {([["full_name","Your name","text"],["email","Email","email"],["phone","Telephone","tel"],["address_line1","Property address","text"],["town","Town","text"],["postcode","Postcode","text"]] as const).map(([key,label,type]) => <label key={key} className="block text-sm font-medium">{label}<input required={key !== "town"} type={type} value={details[key]} onChange={e => setDetails(prev => ({...prev,[key]:e.target.value}))} className="mt-1 w-full rounded-md border border-brand-line px-3 py-3"/></label>)}
+      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+      <button type="submit" disabled={busy} className="btn-primary w-full">{busy ? "Sending…" : "Send my visit request"}</button>
+      <button type="button" onClick={onBack} disabled={busy} className="btn-secondary w-full">Back to measurements</button>
+    </form>}
+  </div></div>;
 }
