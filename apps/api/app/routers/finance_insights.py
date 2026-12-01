@@ -369,3 +369,36 @@ async def salary_scenario(
 ) -> dict:
     from app.services.finance.director_affordability import affordability
     return affordability(**body.model_dump())
+
+
+from datetime import date as DeadlineDate
+
+class VerifiedDeadlineIn(BaseModel):
+    due_date: DeadlineDate
+    evidence: str = Field(min_length=15, max_length=1000)
+
+@router.post("/verified-deadlines/{obligation_id}")
+async def verify_deadline(
+    obligation_id: UUID,
+    body: VerifiedDeadlineIn,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    user: Annotated[User, Depends(get_current_admin_writer)],
+) -> dict:
+    from fastapi import HTTPException
+    from app.models.compliance import ComplianceObligation, ComplianceStatus
+    from app.services.audit import record_audit
+    row = await db.get(ComplianceObligation, obligation_id, with_for_update=True)
+    if row is None:
+        raise HTTPException(404, "Obligation not found")
+    if row.status in {ComplianceStatus.COMPLETED, ComplianceStatus.ACCEPTED, ComplianceStatus.SUBMITTED, ComplianceStatus.NOT_APPLICABLE}:
+        raise HTTPException(409, "Closed obligation cannot be reopened here")
+    row.due_date = body.due_date
+    row.evidence_note = body.evidence
+    row.rule_version = "owner_verified_v1"
+    if row.status == ComplianceStatus.INFO_REQUIRED:
+        row.status = ComplianceStatus.UPCOMING
+    await record_audit(db, actor_type="user", actor_id=str(user.id), action="compliance_deadline_verified",
+        entity_type="compliance_obligation", entity_id=row.id,
+        detail={"due_date": body.due_date.isoformat(), "evidence": body.evidence})
+    await db.commit()
+    return {"id": str(obligation_id), "due_date": body.due_date.isoformat(), "basis": "Owner attestation; not independently verified"}
