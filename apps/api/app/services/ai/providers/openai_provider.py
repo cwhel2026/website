@@ -123,6 +123,9 @@ async def chat_with_openai(
             if not ok:
                 raise RuntimeError(msg)
             specs = [spec for spec in OPENAI_TOOL_SPECS if allowed_tool(agent_slug, spec.get("function", {}).get("name")) and (execution_context is not None or spec.get("function", {}).get("name") not in {"queue_employee_work", "employee_work_status"})] + ([consultation_spec] if allow_consultation and not consulted else [])
+            if step == 3:
+                specs = []
+                messages.append({"role": "user", "content": "Finish using the evidence already retrieved. If evidence is missing, state exactly what is missing. Do not guess or substitute unrelated records."})
             try:
                 payload = await request_response(client, settings.openai_api_key, model, messages, specs)
             except httpx.HTTPStatusError as exc:
@@ -144,6 +147,8 @@ async def chat_with_openai(
                 footer = f"\n\nAI: {model} | Est. cost £{sum(cost_tracker):.4f}" if root_call else ""
                 return complete_excerpt(reply.strip(), 3400) + footer, tool_data, "openai"
 
+            if step == 3:
+                break
             messages.extend(output_items)
             for call in tool_calls:
                 name = call["function"]["name"]
@@ -188,4 +193,4 @@ async def chat_with_openai(
                     }
                 )
 
-    return f"I reached the tool step limit for this question.\n\nAI: {model} | Est. cost £{sum(cost_tracker):.4f}", tool_data, "openai"
+    return f"I could not finish verifying this request within the tool budget. Please specify the exact record or missing detail; I will not substitute an unrelated record.\n\nAI: {model} | Est. cost £{sum(cost_tracker):.4f}", tool_data, "openai"
