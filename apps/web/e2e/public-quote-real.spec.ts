@@ -28,8 +28,8 @@ async function openTarmacQuote(page: Page, condition: "good" | "minor") {
 test("undamaged tarmac retains the existing booking request journey without photo friction", async ({ page }) => {
   await openTarmacQuote(page, "good");
   await expect(page.getByText("Provisional repair allowance")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Book me in ASAP" })).toBeVisible();
-  await page.getByRole("button", { name: "Book me in ASAP" }).click();
+  await expect(page.getByRole("button", { name: "Happy with my price" })).toBeVisible();
+  await page.getByRole("button", { name: "Happy with my price" }).click();
   await page.getByLabel("Your name").fill("Good Driveway Test");
   await page.getByLabel("Email").fill("good.driveway@example.co.uk");
   await page.getByLabel("Telephone").fill("07123456789");
@@ -47,8 +47,8 @@ test("minor tarmac damage receives separate provisional repair estimate and huma
   await openTarmacQuote(page, "minor");
   await expect(page.getByText(/Provisional repair allowance/)).toBeVisible();
   await expect(page.getByText(/may request a few photographs/)).toBeVisible();
-  await expect(page.getByRole("button", { name: "Book me in ASAP" })).toHaveCount(0);
-  await page.getByRole("button", { name: "Request my quotation" }).click();
+  await expect(page.getByRole("button", { name: "Happy with my price" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Happy with my estimated price" }).click();
   await page.getByLabel("Your name").fill("Repair Review Test");
   await page.getByLabel("Email").fill("repair.review@example.co.uk");
   await page.getByLabel("Telephone").fill("07123456789");
