@@ -97,8 +97,9 @@ async def execute_work(db, task):
         from app.services.finance.director_memory import director_memory
         async with db.begin_nested():
             evidence["director_memory"] = await director_memory(db)
-            from app.services.finance.reserve_ledger import reserve_balances
+            from app.services.finance.reserve_ledger import reserve_balances, compare_tax_reserves
             evidence["confirmed_reserve_balances"] = await reserve_balances(db)
+            evidence["tax_reserve_comparison"] = compare_tax_reserves(evidence.get("finance_tax_reserves", {}), evidence["confirmed_reserve_balances"])
     if kind == "finance_review" and task.assigned_by == "scheduled_review":
         from app.services.finance.payment_reserves import queue_receipt_reserve_alerts
         evidence["receipt_alerts_queued"] = await queue_receipt_reserve_alerts(db)
