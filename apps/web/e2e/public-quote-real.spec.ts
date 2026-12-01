@@ -34,7 +34,7 @@ test("undamaged tarmac retains the existing booking request journey without phot
   await page.getByLabel("Email").fill("good.driveway@example.co.uk");
   await page.getByLabel("Telephone").fill("07123456789");
   await page.getByLabel("Property address").fill("1 Test Lane");
-  await page.getByRole("button", { name: "Book me in ASAP" }).click();
+  await page.getByRole("button", { name: "Send my enquiry" }).click();
   const problem = page.locator("p.text-red-700");
   const heading = page.getByRole("heading", { name: "Thank you for choosing SurfaceCoat" });
   await expect(heading.or(problem)).toBeVisible({ timeout: 30_000 });
