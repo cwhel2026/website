@@ -185,13 +185,15 @@ def morning_briefing(self) -> dict:
     try:
         from app.database import SessionLocal as AsyncSessionLocal
         from app.models.briefings import BriefingKind
-        from app.services.briefing_service import generate_briefing
+        from app.services.briefing_service import generate_briefing, queue_daily_sales_report
 
         async def _brief():
             async with AsyncSessionLocal() as db:
                 record = await generate_briefing(db, BriefingKind.MORNING)
+                await queue_daily_sales_report(db)
+                payload = json.loads(record.content_json)
                 await db.commit()
-                return json.loads(record.payload_json)
+                return payload
 
         payload = asyncio.run(_brief())
         detail = {"sections": list(payload.keys())}

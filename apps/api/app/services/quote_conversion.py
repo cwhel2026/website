@@ -41,8 +41,8 @@ INTENTION_LABELS = {
 
 FOLLOW_UP_TITLES = {
     FLEXIBLE_BOOKING: "Contact customer to agree discounted price and area-matched dates",
-    REPAIR_REVIEW_REQUESTED: "Contact customer, request repair photos if needed, confirm fixed quotation",
-    READY_TO_BOOK: "Contact customer to agree a restoration visit",
+    REPAIR_REVIEW_REQUESTED: "Review customer photographs and confirm fixed repair quotation",
+    READY_TO_BOOK: "Review driveway photographs, confirm final price and agree restoration dates",
     CALLBACK_REQUESTED: "Return the customer's callback request",
     ESTIMATE_REQUESTED: "Follow up the saved estimate",
 }
@@ -296,7 +296,7 @@ async def build_owner_alert(
                 sections.append(f"{row.label}: {row.area_sqm} m²")
     measures = "; ".join(sections) or area
     photos_attached, photo_count = await _photo_status(db, quotation.id) if quotation else (False, 0)
-    photo_line = f"{photo_count} attached" if photos_attached else "none yet — request during follow-up if needed"
+    photo_line = f"{photo_count} attached" if photos_attached else "No website uploads recorded; customer may send photos separately by messaging or email"
     test_line = "TEST RECORD — exclude from revenue and marketing.\n" if enquiry.is_test else ""
     callback_line = ""
     if enquiry.intention == CALLBACK_REQUESTED and enquiry.callback_preferred_time:

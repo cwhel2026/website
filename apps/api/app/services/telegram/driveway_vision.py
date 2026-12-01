@@ -7,6 +7,19 @@ from app.services.finance.bookkeeping.receipt_processor import download_telegram
 
 
 async def analyse_driveway(db, file_id: str, caption: str) -> str:
+    import re
+    from sqlalchemy import select
+    from app.models.quotation import Quotation
+    from app.services.audit import record_audit
+    refs = set(re.findall(r"\bSC-\d{8}-[A-F0-9]{4}\b", caption.upper()))
+    quote = None
+    if len(refs) > 1:
+        return "Please send one quotation reference per photo."
+    if refs:
+        quote = await db.scalar(select(Quotation).where(
+            Quotation.reference == next(iter(refs)), Quotation.is_test.is_(False)))
+        if quote is None:
+            return "Quotation reference not found. Check the reference and resend the photo."
     cfg = get_settings()
     if not cfg.openai_api_key:
         return "Photo analysis unavailable: OpenAI is not configured."
@@ -31,4 +44,13 @@ async def analyse_driveway(db, file_id: str, caption: str) -> str:
     usage = payload.get("usage", {})
     prompt, completion = int(usage.get("prompt_tokens", 0)), int(usage.get("completion_tokens", 0))
     await record_usage(db, provider="openai", model=cfg.openai_model, agent_slug="personal_assistant", prompt_tokens=prompt, completion_tokens=completion, estimated_cost_gbp=estimate_openai_cost_gbp(prompt, completion, cfg.openai_model))
-    return "Photo assessment (site inspection required):\n" + (payload["choices"][0]["message"].get("content") or "No assessment available.")
+    assessment = payload["choices"][0]["message"].get("content") or ""
+    if not assessment:
+        return "No assessment available."
+    if quote is not None:
+        await record_audit(db, actor_type="system", actor_id=None,
+            action="quotation_photo_assessed", entity_type="quotation", entity_id=quote.id,
+            detail={"assessment": assessment[:6000], "reference": quote.reference,
+                    "basis": "Owner-forwarded photo, advisory only"})
+        return f"Quotation {quote.reference}: saved advisory assessment.\n" + assessment
+    return "Photo assessment (site inspection required):\n" + assessment

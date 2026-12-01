@@ -118,6 +118,14 @@ async def calculate_provisional_quotation(
     out.repair_condition_label = repair.get("condition_label") if body.surface_type.value == "tarmac" else None
     out.total_gbp = pricing.total_inc_vat_gbp
     out.vat_applied = pricing.vat_charged
+    try:
+        from app.services.anonymous_pricing import record_pricing_event
+        async with db.begin_nested():
+            await record_pricing_event(db, body, out, pricing)
+        await db.commit()
+    except Exception:
+        logger.exception("Anonymous pricing event could not be recorded")
+        await db.rollback()
     return out
 
 
@@ -249,6 +257,21 @@ async def list_quotations(
             out.breakdown = json.loads(latest.breakdown_json)
         rows.append(out)
     return rows
+
+
+@router.get("/anonymous-pricing")
+async def anonymous_pricing_activity(
+    db: Annotated[AsyncSession, Depends(get_db)],
+    _: Annotated[User, Depends(get_current_admin)],
+) -> dict:
+    from app.models.notifications import NotificationOutbox
+    rows = (await db.scalars(select(NotificationOutbox).where(
+        NotificationOutbox.category == "anonymous_pricing"
+    ).order_by(NotificationOutbox.created_at.desc()).limit(200))).all()
+    return {"events": [{"created_at": row.created_at.isoformat(),
+                        **json.loads(row.payload_json).get("pricing_event", {})}
+                       for row in rows], "limit": 200,
+            "basis": "Deduplicated anonymous calculations, not unique visitors or enquiries"}
 
 
 @router.get("/{quotation_id}", response_model=QuotationOut)
@@ -399,6 +422,8 @@ async def revise_repair_price(
     user: Annotated[User, Depends(get_current_admin_writer)],
 ) -> dict:
     """Owner-only repair revision. Never sends a customer message or creates a job."""
+    if not body.repair_price_gbp.is_finite() or not Decimal("0") <= body.repair_price_gbp <= Decimal("100000"):
+        raise HTTPException(422, "Enter a valid repair amount in pounds and pence")
     amount = ManualVolumeDiscountIn._money(body.repair_price_gbp)
     if (not body.repair_price_gbp.is_finite() or body.repair_price_gbp < 0
             or body.repair_price_gbp > Decimal("100000")
@@ -451,7 +476,7 @@ async def revise_repair_price(
     })
     breakdown["repair_allowance"] = repair
     breakdown["customer_total_gbp"] = float(new_total)
-    breakdown["costs"]["cost_inputs_provisional"] = True
+    breakdown.setdefault("costs", {})["cost_inputs_provisional"] = True
     db.add(QuotationCalculation(
         quotation_id=quotation.id, version=calc.version + 1,
         breakdown_json=json.dumps(breakdown),
@@ -481,7 +506,7 @@ async def accept_quotation(
     quotation_id: UUID,
     body: AcceptQuotationIn,
     db: Annotated[AsyncSession, Depends(get_db)],
-    _: Annotated[User, Depends(get_current_admin)],
+    user: Annotated[User, Depends(get_current_admin_writer)],
 ) -> dict:
     q = await db.get(Quotation, quotation_id, with_for_update=True)
     if q is None:
@@ -493,6 +518,16 @@ async def accept_quotation(
     if q.requires_approval:
         raise HTTPException(409, "Resolve internal pricing approval first")
     if q.status != QuotationStatus.ACCEPTED:
+        calc = await db.scalar(select(QuotationCalculation).where(
+            QuotationCalculation.quotation_id == q.id
+        ).order_by(QuotationCalculation.version.desc()).limit(1))
+        repair = (json.loads(calc.breakdown_json).get("repair_allowance") or {}) if calc else {}
+        if Decimal(str(repair.get("revised_gbp", repair.get("provisional_gbp", 0)))) > 0 and not repair.get("fixed_price_prepared"):
+            raise HTTPException(409, "Confirm the fixed repair price before accepting")
+        await record_audit(db, actor_type="user", actor_id=str(user.id),
+            action="quotation.customer_agreement_confirmed", entity_type="quotation",
+            entity_id=q.id, detail={"agreed_total_gbp": str(q.total_inc_vat_gbp),
+                                    "calculation_version": calc.version if calc else None})
         q.status = QuotationStatus.ACCEPTED
         if q.enquiry_id:
             enquiry = await db.get(Enquiry, q.enquiry_id)

@@ -141,6 +141,7 @@ const IDEMPOTENCY_KEY = "rmd_quote_idempotency";
 export function QuoteWizard() {
   const searchParams = useSearchParams();
   const [step, setStep] = useState(0);
+  const [measuringVisit, setMeasuringVisit] = useState(false);
   const [state, setState] = useState<QuoteState>(() => defaultState(searchParams.get("postcode") ?? ""));
   
   const [loading, setLoading] = useState(false);
@@ -366,6 +367,7 @@ export function QuoteWizard() {
     await calculateProvisional();
   }
 
+  if (measuringVisit) return <MeasuringVisitForm state={state} onBack={() => setMeasuringVisit(false)} />;
   return (
     <div className="quote-journey bg-brand-paper pb-16">
       <div className="site-container py-8 md:py-14">
@@ -411,7 +413,7 @@ export function QuoteWizard() {
           )}
           {step === 1 && <StepSurface state={state} patch={patch} />}
           {step === 2 && (
-            <StepMeasurements state={state} patch={patch} totalSqm={totalSqm} />
+            <><StepMeasurements state={state} patch={patch} totalSqm={totalSqm} /><div className="mt-5 rounded-md bg-brand-paper p-4"><h3 className="font-semibold">Struggling to measure your driveway?</h3><p className="mt-2 text-sm">We can arrange a visit to measure your surface and provide a quotation.</p><button type="button" className="btn-secondary mt-3 w-full" onClick={() => setMeasuringVisit(true)}>Request a measuring visit</button></div></>
           )}
           {step === 3 && <StepCondition state={state} patch={patch} />}
           {step === 4 && <StepPrep state={state} patch={patch} />}
@@ -724,96 +726,52 @@ function QuoteResultCard({
   result: ProvisionalQuotation;
   onChoose: (intention: QuoteState["intention"]) => void;
 }) {
+  const repairs = Number(result.repair_allowance_gbp ?? 0) > 0;
+  const money = (value: string | number | null | undefined) => "£" + Number(value ?? 0).toFixed(2);
+  const cleanTitle = (title: string) => title.replace(/Marl Coatings |Creteprint /g, "");
   return (
-    <div className="text-center text-brand-ink">
-      <p className="text-sm tracking-wide text-brand-ink/70">Your estimated quotation</p>
-
-      <p className="mt-2 font-display text-4xl font-semibold">
-        £{Number(result.total_gbp).toFixed(2)}
-        {result.vat_applied ? (
-          <span className="text-base font-normal text-brand-ink/60"> including VAT</span>
-        ) : null}
-      </p>
-      <dl className="mx-auto mt-5 max-w-md space-y-2 rounded-md border border-brand-line bg-white p-4 text-left text-sm">
-        <div className="flex justify-between gap-2"><dt>Original restoration price</dt><dd className="font-semibold">£{Number(result.original_total_gbp ?? result.total_gbp).toFixed(2)}</dd></div>
-        <div className="flex justify-between gap-2"><dt>Surface area discount ({Number(result.discount_percent ?? 0)}%)</dt><dd className="font-semibold text-restore-dark">−£{Number(result.discount_saving_gbp ?? 0).toFixed(2)}</dd></div>
-        <div className="flex justify-between gap-2"><dt>Discounted restoration price</dt><dd className="font-semibold">£{Number(result.restoration_discounted_gbp ?? result.total_gbp).toFixed(2)}</dd></div>
-        {result.repair_condition_label && (
-          <div className="flex justify-between gap-2"><dt>Provisional repair allowance{result.repair_allowance_gbp && Number(result.repair_allowance_gbp) > 0 ? " (subject to assessment)" : ""}</dt><dd className="font-semibold">£{Number(result.repair_allowance_gbp ?? 0).toFixed(2)}</dd></div>
-        )}
-        <div className="flex justify-between gap-2 border-t border-brand-line pt-2 font-semibold"><dt>Total estimated quotation</dt><dd>£{Number(result.total_gbp).toFixed(2)}</dd></div>
-      </dl>
-      {Number(result.repair_allowance_gbp ?? 0) > 0 && (
-        <p className="mx-auto mt-4 max-w-md rounded-md bg-brand-paper p-4 text-left text-sm leading-relaxed">
-          <strong>Happy with your estimated quotation?</strong> Simply send us your details and a member of our team will be in touch.
-          We’ll discuss any necessary repairs and may request a few photographs of your driveway to assess the damage and
-          confirm your final price before arranging your booking. All repair costs are provisional until assessed.
-        </p>
-      )}
-      <div className="mx-auto mt-6 h-1 w-16 rounded-full bg-brand-gold" />
-      <ul className="mx-auto mt-6 max-w-md space-y-3 text-left text-sm">
-        {result.included.map((item) => (
-          <li key={item.title}>
-            <p className="font-semibold">{item.title}</p>
-            <p className="text-brand-ink/70">{item.detail}</p>
-          </li>
-        ))}
-      </ul>
-      <ul className="mx-auto mt-6 max-w-md space-y-3 text-left text-sm">
-        {result.visits.map((item) => (
-          <li key={item.title} className="rounded-md border border-brand-gold/50 bg-white px-3 py-2">
-            <p className="font-semibold">{item.title}</p>
-            <p className="text-brand-ink/70">{item.detail}</p>
-          </li>
-        ))}
-      </ul>
-      {result.requires_review && (
-        <div className="mx-auto mt-6 max-w-md rounded-md border border-amber-500 bg-amber-50 p-4 text-left text-sm text-amber-950">
-          <p className="font-semibold">Quotation review</p>
-          <p className="mt-1">Any proposed repair allowance must be reviewed before we confirm a fixed quotation or booking.</p>
-        </div>
-      )}
-      <p className="mx-auto mt-6 max-w-md text-sm leading-relaxed text-brand-ink/75">{result.repairs_note}</p>
-      <p className="mx-auto mt-3 max-w-md text-sm leading-relaxed text-brand-ink/75">{result.customer_note}</p>
-      <div className="mx-auto mt-8 flex max-w-md flex-col gap-3 text-left">
-        {Number(result.repair_allowance_gbp ?? 0) > 0 ? (
-          <>
-            <button type="button" onClick={() => onChoose("repair_review_requested")} className="w-full rounded-md bg-brand-gold px-6 py-4 text-base font-semibold text-brand-ink hover:brightness-95">Request my quotation</button>
-            <button type="button" onClick={() => onChoose("callback_requested")} className="w-full rounded-md border border-brand-ink bg-white px-6 py-4 text-base font-semibold text-brand-ink">Request a callback</button>
-          </>
-        ) : (
-          <>
-        <button
-          type="button"
-          onClick={() => onChoose("ready_to_book")}
-          className="w-full rounded-md bg-brand-gold px-6 py-4 text-base font-semibold text-brand-ink hover:brightness-95"
-        >
-          Book me in ASAP
-        </button>
-        <div className="rounded-md border border-brand-gold bg-brand-paper p-4">
-          <h3 className="font-display text-xl font-semibold">Flexible on dates? Save on your restoration.</h3>
-          <p className="mt-2 text-sm">If you're happy to arrange your restoration for when we're already working in your area, we'll offer you a discounted price.</p>
-          <p className="mt-2 text-sm">Our team will contact you personally to discuss available dates and your reduced price.</p>
-          <button type="button" onClick={() => onChoose("flexible_booking")} className="mt-4 w-full rounded-md bg-brand-gold px-4 py-3 font-semibold">Request a discounted price</button>
-          <p className="mt-2 text-xs">No obligation to book.</p>
-        </div>
-        <button
-          type="button"
-          onClick={() => onChoose("callback_requested")}
-          className="w-full rounded-md border border-brand-ink bg-white px-6 py-4 text-base font-semibold text-brand-ink"
-        >
-          Request a callback
-        </button>
-        <button
-          type="button"
-          onClick={() => onChoose("estimate_requested")}
-          className="w-full rounded-md border border-brand-ink bg-white px-6 py-4 text-base font-semibold text-brand-ink"
-        >
-          Email me my estimate
-        </button>
-          </>
-        )}
+    <div className="mx-auto max-w-md space-y-4 text-brand-ink">
+      <div className="text-center">
+        <p className="text-sm font-semibold tracking-wide">Your SurfaceCoat quotation</p>
+        <p className="mt-2 font-display text-4xl font-semibold">{money(result.total_gbp)}</p>
+        {result.vat_applied && <p className="text-xs">Including VAT</p>}
+        {Number(result.discount_percent ?? 0) > 0 && <p className="mt-2 text-sm font-semibold text-restore-dark">{Number(result.discount_percent)}% volume discount · You save {money(result.discount_saving_gbp)}</p>}
+        {!repairs && <p className="mt-2 text-sm">Fixed restoration price based on your supplied measurements.</p>}
       </div>
+      {repairs && <dl className="space-y-2 rounded-md border border-brand-line p-3 text-sm">
+        <div className="flex justify-between gap-2"><dt>Fixed restoration price</dt><dd>{money(result.restoration_discounted_gbp)}</dd></div>
+        <div className="flex justify-between gap-2"><dt>Included repair allowance</dt><dd>{money(result.repair_allowance_gbp)}</dd></div>
+      </dl>}
+      <div className="rounded-md bg-brand-paper p-3 text-sm">
+        <p className="font-semibold">{repairs ? "Let's confirm your repairs" : "Ready to transform your driveway?"}</p>
+        <p className="mt-1">{repairs ? "Your quotation includes a repair allowance. Send us your details and photographs so we can confirm your final price." : "Send us your details and we'll be in touch to arrange your restoration."}</p>
+        {result.requires_review && !repairs && <p className="mt-1">Our team will review your quotation before confirming your booking.</p>}
+      </div>
+      <button type="button" onClick={() => onChoose(repairs ? "repair_review_requested" : "ready_to_book")} className="w-full rounded-md bg-brand-gold px-4 py-4 font-semibold">{repairs ? "Confirm my repair costs" : "Happy with my price"}</button>
+      <button type="button" onClick={() => onChoose("callback_requested")} className="w-full rounded-md border border-brand-ink bg-white px-4 py-3 font-semibold">Request a callback</button>
+      <div className="text-sm">
+        <h3 className="font-semibold">Your price includes</h3>
+        <ul className="mt-2 space-y-1">{result.included.map(item => <li key={item.title}>✓ {cleanTitle(item.title)}</li>)}</ul>
+      </div>
+      <details className="border-t border-brand-line pt-3 text-sm">
+        <summary className="cursor-pointer font-semibold">View price breakdown</summary>
+        <dl className="mt-3 space-y-2">
+          <div className="flex justify-between"><dt>Original restoration price</dt><dd>{money(result.original_total_gbp ?? result.total_gbp)}</dd></div>
+          <div className="flex justify-between"><dt>Surface area discount</dt><dd>{money(result.discount_saving_gbp)}</dd></div>
+          <div className="flex justify-between"><dt>Discounted restoration price</dt><dd>{money(result.restoration_discounted_gbp ?? result.total_gbp)}</dd></div>
+          {repairs && <div className="flex justify-between"><dt>Repair allowance (subject to review)</dt><dd>{money(result.repair_allowance_gbp)}</dd></div>}
+          <div className="flex justify-between font-semibold"><dt>Total quotation</dt><dd>{money(result.total_gbp)}</dd></div>
+        </dl>
+      </details>
+      <details className="border-t border-brand-line pt-3 text-sm">
+        <summary className="cursor-pointer font-semibold">How your restoration works</summary>
+        <ul className="mt-3 space-y-2">{result.visits.map(item => <li key={item.title}><p className="font-semibold">{cleanTitle(item.title)}</p><p>{item.detail}</p></li>)}</ul>
+      </details>
+      {!repairs && <details className="border-t border-brand-line pt-3 text-sm">
+        <summary className="cursor-pointer font-semibold">Other options</summary>
+        <button type="button" onClick={() => onChoose("flexible_booking")} className="mt-3 w-full rounded-md border border-brand-line p-3">Request a discounted price (flexible dates)</button>
+        <button type="button" onClick={() => onChoose("estimate_requested")} className="mt-2 w-full rounded-md border border-brand-line p-3">Email me my quotation</button>
+      </details>}
     </div>
   );
 }
@@ -877,6 +835,9 @@ function StepContact({
             <dd className="mt-1 font-semibold text-brand-ink">{saved.reference}</dd>
           </div>
         </dl>
+        {["ready_to_book", "repair_review_requested", "flexible_booking"].includes(state.intention) && (
+          <MessagingHandoff reference={saved.reference} total={saved.total_gbp} />
+        )}
         <h3 className="mt-6 text-sm font-semibold uppercase tracking-[0.14em] text-brand-ink">What happens next</h3>
         <ol className="mt-3 space-y-2">
           {steps.map((item, index) => (
@@ -899,14 +860,14 @@ function StepContact({
   }
 
   const title =
-    state.intention === "repair_review_requested" ? "Request your quotation" : state.intention === "ready_to_book"
+    state.intention === "repair_review_requested" ? "Confirm your repair costs" : state.intention === "ready_to_book"
       ? "Send a booking request"
       : state.intention === "callback_requested"
         ? "Request a callback"
         : state.intention === "flexible_booking" ? "Request a discounted price" : "Email me my estimate";
   const submitLabel =
-    state.intention === "repair_review_requested" ? "Request my quotation" : state.intention === "ready_to_book"
-      ? "Book me in ASAP"
+    state.intention === "repair_review_requested" ? "Send my repair review request" : state.intention === "ready_to_book"
+      ? "Send my enquiry"
       : state.intention === "callback_requested"
         ? "Request my callback"
         : state.intention === "flexible_booking" ? "Send my flexible booking request" : "Email my estimate";
@@ -1010,4 +971,51 @@ function StepContact({
       )}
     </div>
   );
+}
+
+function MessagingHandoff({ reference, total }: { reference: string; total: string | number }) {
+  const rawPhone = (process.env.NEXT_PUBLIC_BUSINESS_MOBILE ?? "").replace(/[\s()-]/g, "");
+  const phone = rawPhone.startsWith("07") ? "+44" + rawPhone.slice(1) : rawPhone;
+  const valid = /^\+447\d{9}$/.test(phone);
+  const message = "Hi SurfaceCoat, I'd like to discuss my estimated quotation. Reference: " + reference +
+    ". Estimated price: £" + Number(total).toFixed(2) +
+    ". I'd like to discuss booking and send photos of my driveway.";
+  return <section className="mt-6 rounded-md border border-brand-gold bg-white p-4">
+    <h3 className="font-display text-xl font-semibold">Send us your driveway photos</h3>
+    <p className="mt-2 text-sm">Please include a photo of the whole surface and close-ups of any cracks, potholes or other damage. We will review them and confirm your final price before booking.</p>
+    {valid ? <div className="mt-4 grid gap-3">
+      <a className="rounded-md bg-green-700 px-4 py-3 text-center font-semibold text-white" href={"https://wa.me/" + phone.slice(1) + "?text=" + encodeURIComponent(message)}>Continue on WhatsApp</a>
+      <a className="rounded-md bg-blue-700 px-4 py-3 text-center font-semibold text-white" href={"sms:" + phone + "?body=" + encodeURIComponent(message)}>Continue in Messages</a>
+      <p className="text-xs">If your messaging app does not prefill the message, include reference {reference}. Attach your photos before sending.</p>
+    </div> : <p className="mt-3 text-sm">Your enquiry is saved. Our team will contact you to arrange photo review.</p>}
+    <p className="mt-3 text-xs">No payment or booking is confirmed at this stage.</p>
+  </section>;
+}
+
+
+function MeasuringVisitForm({state, onBack}: {state: QuoteState; onBack: () => void}) {
+  const [details, setDetails] = useState({full_name: state.full_name, email: state.email, phone: state.phone, address_line1: state.address_line1, town: state.town, postcode: state.postcode});
+  const [busy, setBusy] = useState(false);
+  const [received, setReceived] = useState(false);
+  const [error, setError] = useState("");
+  async function submit() {
+    if (busy) return;
+    setBusy(true); setError("");
+    try {
+      await apiPost("/api/v1/crm/measuring-visits", {...details, surface_type: state.surface_type});
+      setReceived(true);
+    } catch (err) { setError(err instanceof Error ? err.message : "Please try again."); }
+    finally { setBusy(false); }
+  }
+  return <div className="site-container py-8"><div className="mx-auto max-w-md rounded-md border border-brand-line bg-white p-5">
+    {received ? <><h2 className="font-display text-2xl">Measuring visit requested</h2><p className="mt-3">Thank you. Our team will contact you to arrange a suitable date. No visit is booked yet.</p><Link href="/" className="btn-secondary mt-4">Return to homepage</Link></> :
+    <form onSubmit={e => {e.preventDefault(); void submit();}} className="space-y-4">
+      <h2 className="font-display text-2xl">Request a measuring visit</h2>
+      <p className="text-sm">Send us your details and we will contact you to arrange a visit.</p>
+      {([["full_name","Your name","text"],["email","Email","email"],["phone","Telephone","tel"],["address_line1","Property address","text"],["town","Town","text"],["postcode","Postcode","text"]] as const).map(([key,label,type]) => <label key={key} className="block text-sm font-medium">{label}<input required={key !== "town"} type={type} value={details[key]} onChange={e => setDetails(prev => ({...prev,[key]:e.target.value}))} className="mt-1 w-full rounded-md border border-brand-line px-3 py-3"/></label>)}
+      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+      <button type="submit" disabled={busy} className="btn-primary w-full">{busy ? "Sending…" : "Send my visit request"}</button>
+      <button type="button" onClick={onBack} disabled={busy} className="btn-secondary w-full">Back to measurements</button>
+    </form>}
+  </div></div>;
 }

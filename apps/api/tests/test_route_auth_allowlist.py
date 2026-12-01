@@ -9,6 +9,8 @@ from app.main import app
 from app.rate_limit import client_ip
 
 PUBLIC_ROUTES = {
+    # Public, rate-limited measuring visit submission; no CRM records returned.
+    ("POST", "/api/v1/crm/measuring-visits"),
     # Sign-in / sign-out / owner recovery (setup-key gated, compare_digest, 5/min)
     ("POST", "/api/v1/auth/token"),
     ("POST", "/api/v1/auth/login"),
