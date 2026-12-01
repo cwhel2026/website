@@ -67,6 +67,7 @@ class ProposeScheduleOut(BaseModel):
 
 
 class CompletePrepIn(BaseModel):
+    appointment_id: UUID | None = None
     completed_at: datetime | None = None
     surface_dry_confirmed: bool = False
 
@@ -86,6 +87,7 @@ class FieldJobOut(BaseModel):
     tasks: list[str] = Field(default_factory=list)
 
 class CompleteCoatIn(BaseModel):
+    appointment_id: UUID | None = None
     completed_at: datetime | None = None
     surface_dry_confirmed: bool
     weather_safe_confirmed: bool

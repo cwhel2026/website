@@ -151,3 +151,21 @@ async def test_work_status_is_scoped_to_owner(db, monkeypatch):
     other = await run_tool(db, 'employee_work_status', {}, agent_slug='marketing', execution_context={'chat_id': 456})
     assert other['work'] == []
     assert 'error' in await run_tool(db, 'employee_work_status')
+
+@pytest.mark.asyncio
+async def test_owner_outcome_is_saved_and_available_to_employee(db):
+    from types import SimpleNamespace
+    from uuid import uuid4
+    from fastapi import HTTPException
+    from app.routers.business_director import WorkOutcomeIn, review_work
+    from app.services.ai.tool_registry import run_tool
+    task=AgentTask(agent_slug='marketing',assigned_by='telegram:123',action_key='employee_execution',title='Review campaign',status=TaskStatus.COMPLETED,result_json='{"summary":"Campaign prepared"}')
+    db.add(task);await db.commit()
+    body=WorkOutcomeIn(result='helpful',notes='Owner recorded two callbacks from this campaign',evidence_reference='CAM-123')
+    saved=await review_work(task.id,body,db,SimpleNamespace(id=uuid4()))
+    assert saved['basis']=='owner_reported'
+    response=await run_tool(db,'employee_work_status',{},agent_slug='marketing',execution_context={'chat_id':123})
+    assert response['work'][0]['outcome']['evidence_reference']=='CAM-123'
+    task.status=TaskStatus.RUNNING;await db.commit()
+    with pytest.raises(HTTPException):
+        await review_work(task.id,body,db,SimpleNamespace(id=uuid4()))

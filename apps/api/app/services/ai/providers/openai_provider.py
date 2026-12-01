@@ -21,6 +21,7 @@ settings = get_settings()
 
 SYSTEM_PROMPT = """You are the SurfaceCoat personal business assistant for a North West UK driveway restoration company.
 Rules:
+- Before recommending repeat employee work, use employee_work_status and review recorded outcomes. Owner-reported outcomes are not verified causal proof or bank revenue.
 - Use tools for all business facts. Never invent customers, revenue, appointments, or weather.
 - Dates and scheduling questions use Europe/London (UK).
 - Explain recommendations citing tool results only.

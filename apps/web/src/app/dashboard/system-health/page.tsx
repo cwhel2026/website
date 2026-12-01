@@ -1,5 +1,6 @@
 "use client";
 
+import { WorkspaceHealth } from "@/components/workspace-health";
 import { useState } from "react";
 import { LoadState } from "@/components/load-state";
 import { apiPost } from "@/lib/api";
@@ -161,6 +162,7 @@ export default function SystemHealthPage() {
         </p>
       </header>
 
+      <WorkspaceHealth />
       <section aria-labelledby="workers-heading" className="space-y-3">
         <div className="flex items-center justify-between gap-3">
           <h2 id="workers-heading" className="text-lg font-semibold text-[#1a1a1a]">

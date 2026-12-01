@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import re
 import secrets
@@ -26,10 +27,8 @@ from app.services.quote_photo_ai import (
 )
 from app.services.quote_photo_store import (
     MAX_PHOTOS,
-    delete_photo_file,
     prepare_image,
     read_photo_bytes,
-    save_photo_bytes,
 )
 
 logger = logging.getLogger(__name__)
@@ -134,8 +133,8 @@ async def add_photos(
             raise HTTPException(status_code=400, detail=str(exc)) from exc
     created: list[QuotePhoto] = []
     for jpeg in prepared:
-        key, digest = save_photo_bytes(jpeg)
-        photo = QuotePhoto(storage_key=key, sha256=digest, byte_size=len(jpeg))
+        digest = hashlib.sha256(jpeg).hexdigest()
+        photo = QuotePhoto(storage_key=f"{digest[:2]}/{digest}.jpg", sha256=digest, byte_size=len(jpeg), image_bytes=jpeg)
         photo_set.photos.append(photo)
         created.append(photo)
     if note is not None and note.strip():
@@ -149,7 +148,6 @@ async def remove_photo(db: AsyncSession, photo_set: QuotePhotoSet, photo_id: UUI
     match = next((photo for photo in photo_set.photos if photo.id == photo_id), None)
     if match is None:
         raise HTTPException(status_code=404, detail="Photograph not found")
-    delete_photo_file(match.storage_key)
     photo_set.photos.remove(match)
     await db.delete(match)
 
@@ -223,7 +221,6 @@ async def purge_expired_quote_photos(db: AsyncSession) -> int:
     removed = 0
     for photo_set in sets:
         for photo in list(photo_set.photos):
-            delete_photo_file(photo.storage_key)
             removed += 1
         await db.delete(photo_set)
     return removed
@@ -255,7 +252,7 @@ async def assess_photo_set(set_id: UUID) -> None:
                     )
                 else:
                     try:
-                        result = await assess_image_bytes(read_photo_bytes(photo.storage_key))
+                        result = await assess_image_bytes(await photo_content(db, photo))
                     except Exception:
                         logger.exception("could not read driveway photograph")
                         result = failed_assessment()
@@ -311,3 +308,29 @@ async def assess_photo_set(set_id: UUID) -> None:
                     await db.commit()
         except Exception:
             logger.exception("could not record driveway photograph assessment failure")
+
+
+async def photo_content(db: AsyncSession, photo: QuotePhoto) -> bytes:
+    """New photos are transactional DB bytes; preserve access to legacy disk photos."""
+    content = await db.scalar(select(QuotePhoto.image_bytes).where(QuotePhoto.id == photo.id))
+    if content is not None:
+        return content
+    content = read_photo_bytes(photo.storage_key)
+    if hashlib.sha256(content).hexdigest() != photo.sha256:
+        raise FileNotFoundError("Legacy photograph checksum mismatch")
+    photo.image_bytes = content
+    await db.flush()
+    return content
+
+
+async def cleanup_legacy_photo_files(db: AsyncSession) -> int:
+    """Run after the retention transaction commits; never remove shared live files."""
+    import time
+    from app.services.quote_photo_store import photos_root
+    needed = set((await db.scalars(select(QuotePhoto.storage_key).where(QuotePhoto.image_bytes.is_(None)))).all())
+    root, removed = photos_root(), 0
+    for path in root.glob('*/*.jpg'):
+        if path.relative_to(root).as_posix() not in needed and path.stat().st_mtime < time.time() - 86400:
+            path.unlink(missing_ok=True)
+            removed += 1
+    return removed

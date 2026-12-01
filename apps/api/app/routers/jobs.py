@@ -353,12 +353,18 @@ async def complete_preparation(
     completed = body.completed_at or datetime.now(UTC)
     if completed.tzinfo is None or completed > datetime.now(UTC):
         raise HTTPException(422, "Invalid completion time")
-    if not any(a.appointment_type == AppointmentType.PREPARATION and a.status in (AppointmentStatus.CONFIRMED, AppointmentStatus.IN_PROGRESS) for a in job.appointments):
-        raise HTTPException(409, "No confirmed preparation appointment")
-    for appt in job.appointments:
-        if appt.appointment_type == AppointmentType.PREPARATION and appt.status in (AppointmentStatus.CONFIRMED, AppointmentStatus.IN_PROGRESS):
-            appt.completed_at = completed
-            appt.status = AppointmentStatus.COMPLETED
+    appt = select_visit_to_complete(job, AppointmentType.PREPARATION, body.appointment_id, completed)
+    if appt.completed_at is not None:
+        return (await _jobs_out(db, [job]))[0]
+    appt.completed_at = completed
+    appt.status = AppointmentStatus.COMPLETED
+    from app.services.two_stage_workflow import compute_seven_day_target
+    settings = await get_scheduling_settings(db)
+    first_wash = min(a.completed_at for a in job.appointments if a.appointment_type == AppointmentType.PREPARATION and a.completed_at)
+    job.seven_day_target_date = compute_seven_day_target(first_wash, settings.seven_day_coating_target_days)
+    if any(a.appointment_type == AppointmentType.PREPARATION and a.status not in (AppointmentStatus.COMPLETED, AppointmentStatus.CANCELLED) for a in job.appointments):
+        await db.commit()
+        return (await _jobs_out(db, [job]))[0]
     job.preparation_completed_at = completed
     job.status = JobStatus.RESTORATION_PENDING
     job.drying_status = (
@@ -368,7 +374,7 @@ async def complete_preparation(
 
     settings = await get_scheduling_settings(db)
     job.seven_day_target_date = compute_seven_day_target(
-        completed, settings.seven_day_coating_target_days
+        first_wash, settings.seven_day_coating_target_days
     )
     await db.commit()
     await db.refresh(job, ["appointments"])
@@ -395,12 +401,11 @@ async def complete_coating(
     completed = body.completed_at or datetime.now(UTC)
     if completed.tzinfo is None or completed > datetime.now(UTC) or (job.preparation_completed_at and completed < job.preparation_completed_at):
         raise HTTPException(422, "Invalid completion time")
-    appts = [a for a in job.appointments if a.appointment_type == AppointmentType.COATING and a.status in (AppointmentStatus.CONFIRMED, AppointmentStatus.IN_PROGRESS)]
-    if not appts:
-        raise HTTPException(409, "No confirmed coating appointment")
-    for appt in appts:
-        appt.completed_at = completed
-        appt.status = AppointmentStatus.COMPLETED
+    appt = select_visit_to_complete(job, AppointmentType.COATING, body.appointment_id, completed)
+    if appt.completed_at is not None:
+        return (await _jobs_out(db, [job]))[0]
+    appt.completed_at = completed
+    appt.status = AppointmentStatus.COMPLETED
     job.drying_status = DryingStatus.CONFIRMED_ON_SITE
     sync_job_status_from_appointments(job, customer_washed_already=job.customer_washed_already)
     if job.status == JobStatus.COMPLETED and job.quotation_id:
@@ -501,3 +506,43 @@ async def start_visit(job_id: UUID, appointment_id: UUID, body: StartVisitIn,
     await record_audit(db, actor_type="user", actor_id=str(user.id), action="visit.started", entity_type="appointment", entity_id=visit.id)
     await db.commit()
     return {"status": "in_progress"}
+
+
+@router.get("/{job_id}/multi-day-plan")
+async def multi_day_plan(job_id: UUID, db: Annotated[AsyncSession, Depends(get_db)],
+                         _: Annotated[User, Depends(get_current_admin)]) -> dict:
+    from app.services.scheduling_engine import propose_multi_day_plan
+    from app.models.crm import Customer
+    job = await db.get(Job, job_id)
+    if not job or job.status in (JobStatus.COMPLETED, JobStatus.CANCELLED, JobStatus.ON_HOLD):
+        raise HTTPException(409, "An open job is required")
+    customer = await db.get(Customer, job.customer_id)
+    if not customer or customer.is_test:
+        raise HTTPException(409, "A real customer job is required")
+    prop = await db.get(CustomerProperty, job.property_id) if job.property_id else None
+    profile = await db.scalar(select(ProductProfile).where(ProductProfile.is_active.is_(True)).limit(1))
+    if not prop or prop.latitude is None or prop.longitude is None or not profile:
+        raise HTTPException(422, "Property coordinates and product weather rules required")
+    try:
+        return await propose_multi_day_plan(db, job=job, lat=float(prop.latitude), lon=float(prop.longitude), product_profile=profile)
+    except RuntimeError:
+        raise HTTPException(503, "Live weather unavailable") from None
+
+
+def select_visit_to_complete(job, kind, appointment_id, completed):
+    visits = [a for a in job.appointments if a.appointment_type == kind and a.status != AppointmentStatus.CANCELLED]
+    if appointment_id:
+        visit = next((a for a in visits if a.id == appointment_id), None)
+        if visit and visit.status == AppointmentStatus.COMPLETED:
+            return visit
+    else:
+        pending = [a for a in visits if a.status in (AppointmentStatus.CONFIRMED, AppointmentStatus.IN_PROGRESS)]
+        if len(pending) != 1:
+            raise HTTPException(409, "Choose the individual visit to complete")
+        visit = pending[0]
+    if not visit or visit.status not in (AppointmentStatus.CONFIRMED, AppointmentStatus.IN_PROGRESS):
+        raise HTTPException(409, "No matching confirmed visit")
+    start = visit.scheduled_start.replace(tzinfo=UTC) if visit.scheduled_start.tzinfo is None else visit.scheduled_start
+    if completed < start:
+        raise HTTPException(409, "Cannot complete a future visit")
+    return visit

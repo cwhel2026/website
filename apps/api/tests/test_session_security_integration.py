@@ -81,5 +81,6 @@ def test_auditor_is_read_only():
             assert client.get(path).status_code == 200, path
         headers = {"X-CSRF-Token": csrf}
         assert client.post(PROBE_POST, json={}, headers=headers).status_code == 403
+        assert client.post("/api/v1/integrations/google/verify", json={}, headers=headers).status_code == 403
         assert client.post("/api/v1/assistant/chat", json={"message": "hi"}, headers=headers).status_code == 403
         assert client.get("/api/v1/finance/freeagent/authorize").status_code == 403

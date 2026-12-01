@@ -259,3 +259,54 @@ async def job_from_quotation(
     db.add(job)
     await db.flush()
     return job
+
+async def propose_multi_day_plan(db, *, job, lat, lon, product_profile):
+    """A sequential, complete work plan within the available live forecast horizon."""
+    from dataclasses import asdict
+    from app.services.visit_duration import visit_durations
+    settings = await get_scheduling_settings(db)
+    now = datetime.now(UTC)
+    cursor = earliest_search_from(settings, now)
+    forecast, _, live = await get_hourly_forecast(db, lat, lon, hours=168, for_booking=True)
+    if not live or not forecast:
+        raise RuntimeError("Live forecast required")
+    horizon = max(_aware_utc(h.forecast_time) for h in forecast) + timedelta(hours=1)
+    prep, coat = await visit_durations(db, job, settings)
+    prepared = bool(job.preparation_completed_at or job.customer_washed_already)
+    if prepared:
+        prep = 0
+        if job.preparation_completed_at:
+            cursor = max(cursor, _aware_utc(job.preparation_completed_at) + timedelta(hours=settings.min_drying_hours))
+    travel = estimate_drive_minutes(haversine_km(float(settings.base_latitude), float(settings.base_longitude), lat, lon)) + settings.travel_buffer_minutes
+    plans = []
+    coat_deadline = horizon
+    if job.seven_day_target_date:
+        coat_deadline = min(horizon, datetime.combine(job.seven_day_target_date + timedelta(days=1), time.min, tzinfo=LONDON).astimezone(UTC))
+    for kind, minutes, activity in ((AppointmentType.PREPARATION, prep, WorkActivity.WASHING), (AppointmentType.COATING, coat, WorkActivity.COATING)):
+        remaining = minutes
+        stage = []
+        while remaining > 0 and cursor < min(horizon, coat_deadline):
+            local = cursor.astimezone(LONDON)
+            day_end = datetime.combine(local.date(), settings.work_day_end, tzinfo=LONDON).astimezone(UTC)
+            available = int((day_end - cursor).total_seconds() // 60) - travel
+            duration = min(remaining, available)
+            if duration >= min(60, remaining):
+                end = cursor + timedelta(minutes=duration)
+                if end <= min(horizon, coat_deadline) and slot_inside_working_hours(settings, cursor, end):
+                    conflicts = await find_conflicts(db, cursor - timedelta(minutes=travel), end + timedelta(minutes=travel))
+                    weather = score_window(activity, product_profile, forecast, cursor, duration / 60)
+                    if not conflicts and weather.is_safe and (kind != AppointmentType.COATING or weather.score >= 65):
+                        stage.append(SlotProposal(cursor, end, kind, travel, weather.score, True))
+                        remaining -= duration
+                        cursor = end + timedelta(minutes=travel)
+                        continue
+            cursor += timedelta(minutes=30)
+        if remaining:
+            return {"complete": False, "visits": [], "reason": "A complete safe plan does not fit the current forecast, diary and coating deadline. Review manually or retry when forecasts update.", "remaining_stage": kind.value}
+        plans.extend(stage)
+        if stage and kind == AppointmentType.PREPARATION:
+            cursor = stage[-1].end + timedelta(hours=settings.min_drying_hours)
+            # Conservative deadline from the first washed section, not the final day.
+            coat_deadline = min(coat_deadline, stage[0].end + timedelta(days=settings.seven_day_coating_target_days))
+    return {"complete": True, "visits": [asdict(p) for p in plans], "reserved": False,
+            "basis": "Live forecast, recorded labour and diary; geographic travel estimate. Review before booking."}

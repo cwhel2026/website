@@ -5,7 +5,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -17,9 +17,10 @@ from app.models.quotation import Quotation
 from app.models.quotation_photo import QuotePhotoSet
 from app.models.user import User
 from app.rate_limit import limiter
-from app.services.quote_photo_store import MAX_UPLOAD_BYTES, photo_file
+from app.services.quote_photo_store import MAX_UPLOAD_BYTES
 from app.services.quote_photos import (
     add_photos,
+    photo_content,
     enqueue_photo_assessment,
     ensure_photo_set,
     load_set,
@@ -160,16 +161,17 @@ async def download_photo(
     token: str,
     photo_id: UUID,
     db: Annotated[AsyncSession, Depends(get_db)],
-) -> FileResponse:
+) -> Response:
     photo_set = await load_set(db, token)
     match = next((photo for photo in photo_set.photos if photo.id == photo_id), None)
     if match is None:
         raise HTTPException(status_code=404, detail="Photograph not found")
     try:
-        path = photo_file(match.storage_key)
+        content = await photo_content(db, match)
+        await db.commit()
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail="Photograph not found") from exc
-    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "private, no-store"})
+    return Response(content, media_type="image/jpeg", headers={"Cache-Control": "private, no-store"})
 
 
 @router.delete("/{token}/{photo_id}", response_model=PhotoSetOut)

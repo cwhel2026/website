@@ -1,3 +1,4 @@
+import logging
 from typing import Annotated
 
 from fastapi import APIRouter, Depends
@@ -63,3 +64,37 @@ async def command_centre(
         "upcoming_visits": [{"id": str(a.id), "reference": ref, "start": a.scheduled_start.isoformat(), "type": a.appointment_type.value, "weather_suitable": a.weather_suitable} for a, ref in upcoming],
         "director_tasks": [{"id": str(t.id), "title": t.title, "priority": t.priority} for t in tasks],
     }
+
+
+@router.get("/dashboard")
+async def dashboard(db: Annotated[AsyncSession, Depends(get_db)],
+                    user: Annotated[User, Depends(get_current_admin)]) -> dict:
+    """One bounded database-only response; external integrations remain independent."""
+    from sqlalchemy import select
+    from app.models.quotation import Quotation
+    from app.models.crm import Enquiry, Customer
+    from app.models.finance import Invoice, InvoiceStatus
+    from app.models.approvals import ApprovalRequest, ApprovalStatus
+    from app.routers.business_director import overview as director_overview
+    sections, errors = {}, []
+    async def load(name, operation):
+        try:
+            async with db.begin_nested():
+                sections[name] = await operation()
+        except Exception:
+            logging.getLogger(__name__).exception("Dashboard section unavailable: %s", name)
+            errors.append(name)
+    async def recent(model, fields, *conditions):
+        rows = (await db.scalars(select(model).where(*conditions).order_by(model.created_at.desc()).limit(5))).all()
+        return [{field: getattr(row, field) for field in fields} for row in rows]
+    await load("command", lambda: command_centre(db, user))
+    await load("director", lambda: director_overview(db, user))
+    await load("analytics", lambda: overview(db, user))
+    await load("quotes", lambda: recent(Quotation, ("reference", "total_inc_vat_gbp", "status", "created_at"), Quotation.is_test.is_(False)))
+    await load("enquiries", lambda: recent(Enquiry, ("id", "stage", "created_at"), Enquiry.is_test.is_(False)))
+    await load("invoices", lambda: recent(Invoice, ("invoice_number", "status", "total_inc_vat_gbp", "amount_paid_gbp"),
+        Invoice.status.in_((InvoiceStatus.SENT, InvoiceStatus.PART_PAID, InvoiceStatus.OVERDUE)),
+        Invoice.total_inc_vat_gbp > Invoice.amount_paid_gbp,
+        Invoice.customer_id.in_(select(Customer.id).where(Customer.is_test.is_(False)))))
+    await load("approvals", lambda: recent(ApprovalRequest, ("id", "title", "status"), ApprovalRequest.status == ApprovalStatus.PENDING))
+    return {"sections": sections, "errors": errors}
