@@ -140,6 +140,9 @@ async def refresh_compliance_calendar(db: AsyncSession) -> list[ComplianceObliga
         if ob.status in {ComplianceStatus.SUBMITTED, ComplianceStatus.ACCEPTED, ComplianceStatus.COMPLETED, ComplianceStatus.PAYMENT_REQUIRED, ComplianceStatus.AWAITING_APPROVAL, ComplianceStatus.NOT_APPLICABLE}:
             out.append(ob)
             continue
+        if ob.rule_version == "owner_verified_v1":
+            out.append(ob)
+            continue
         ob.due_date = due
         if due is None:
             ob.status = ComplianceStatus.INFO_REQUIRED
