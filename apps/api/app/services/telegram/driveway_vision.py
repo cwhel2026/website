@@ -7,6 +7,19 @@ from app.services.finance.bookkeeping.receipt_processor import download_telegram
 
 
 async def analyse_driveway(db, file_id: str, caption: str) -> str:
+    import re
+    from sqlalchemy import select
+    from app.models.quotation import Quotation
+    from app.services.audit import record_audit
+    refs = set(re.findall(r"\bSC-\d{8}-[A-F0-9]{4}\b", caption.upper()))
+    quote = None
+    if len(refs) > 1:
+        return "Please send one quotation reference per photo."
+    if refs:
+        quote = await db.scalar(select(Quotation).where(
+            Quotation.reference == next(iter(refs)), Quotation.is_test.is_(False)))
+        if quote is None:
+            return "Quotation reference not found. Check the reference and resend the photo."
     cfg = get_settings()
     if not cfg.openai_api_key:
         return "Photo analysis unavailable: OpenAI is not configured."
