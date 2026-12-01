@@ -44,4 +44,13 @@ async def analyse_driveway(db, file_id: str, caption: str) -> str:
     usage = payload.get("usage", {})
     prompt, completion = int(usage.get("prompt_tokens", 0)), int(usage.get("completion_tokens", 0))
     await record_usage(db, provider="openai", model=cfg.openai_model, agent_slug="personal_assistant", prompt_tokens=prompt, completion_tokens=completion, estimated_cost_gbp=estimate_openai_cost_gbp(prompt, completion, cfg.openai_model))
-    return "Photo assessment (site inspection required):\n" + (payload["choices"][0]["message"].get("content") or "No assessment available.")
+    assessment = payload["choices"][0]["message"].get("content") or ""
+    if not assessment:
+        return "No assessment available."
+    if quote is not None:
+        await record_audit(db, actor_type="system", actor_id=None,
+            action="quotation_photo_assessed", entity_type="quotation", entity_id=quote.id,
+            detail={"assessment": assessment[:6000], "reference": quote.reference,
+                    "basis": "Owner-forwarded photo, advisory only"})
+        return f"Quotation {quote.reference}: saved advisory assessment.\n" + assessment
+    return "Photo assessment (site inspection required):\n" + assessment
