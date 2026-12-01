@@ -81,3 +81,30 @@ async def generate_briefing(db: AsyncSession, kind: BriefingKind) -> BriefingRec
     db.add(record)
     await db.flush()
     return record
+
+async def queue_daily_sales_report(db: AsyncSession) -> None:
+    from app.models.crm import Enquiry, OwnerFollowUp, PipelineStage
+    from app.services.notifications.outbox import enqueue_notification
+    now = datetime.now(UTC)
+    query = select(OwnerFollowUp, Quotation).join(
+        Enquiry, Enquiry.id == OwnerFollowUp.enquiry_id
+    ).join(Quotation, Quotation.id == OwnerFollowUp.quotation_id).where(
+        OwnerFollowUp.status == "open",
+        OwnerFollowUp.due_at <= now,
+        Enquiry.is_test.is_(False),
+        Quotation.is_test.is_(False),
+        Enquiry.stage.in_([PipelineStage.NEW_ENQUIRY, PipelineStage.AWAITING_INFORMATION,
+                           PipelineStage.AWAITING_PHOTOGRAPHS, PipelineStage.QUOTE_GENERATED,
+                           PipelineStage.QUOTE_SENT, PipelineStage.BOOKING_PENDING]),
+        Quotation.status.in_([QuotationStatus.PROVISIONAL, QuotationStatus.PENDING_APPROVAL,
+                              QuotationStatus.SENT]),
+    )
+    count = await db.scalar(select(func.count()).select_from(query.subquery()))
+    rows = (await db.execute(query.order_by(OwnerFollowUp.due_at, OwnerFollowUp.id).limit(10))).all()
+    lines = [f"Due sales follow-up actions: {count or 0}"]
+    for task, quote in rows:
+        lines.append(f"{quote.reference}: £{quote.total_inc_vat_gbp} estimated; {task.title}")
+    lines.append("Review CRM before contacting customers. No customer messages sent.")
+    await enqueue_notification(db, channel="telegram", category="quotation",
+        title="SurfaceCoat daily sales follow-ups", body="\n".join(lines),
+        dedupe_key=f"daily-sales-followups:{now.astimezone(ZoneInfo('Europe/London')).date()}")
