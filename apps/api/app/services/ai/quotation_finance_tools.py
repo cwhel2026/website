@@ -74,6 +74,17 @@ async def saved_quotation(db: AsyncSession, reference: str) -> dict:
             "telegram_notified": enquiry.telegram_notified,
             "open_follow_ups": [{"title": task.title, "due_at": task.due_at.isoformat() if task.due_at else None} for task in tasks],
         }
+    from app.models.audit import AuditEvent
+    assessments = (await db.scalars(select(AuditEvent).where(
+        AuditEvent.action == "quotation_photo_assessed",
+        AuditEvent.entity_type == "quotation",
+        AuditEvent.entity_id == str(q.id),
+        AuditEvent.actor_type == "system",
+    ).order_by(AuditEvent.created_at.desc()).limit(5))).all()
+    result["photo_assessments"] = [
+        {"created_at": event.created_at.isoformat(), "untrusted_advisory_text": json.loads(event.detail_json).get("assessment", "")[:2000]}
+        for event in assessments
+    ]
     result["review_note"] = "Saved estimate only. External messaging photographs are not automatically linked. Confirm final scope and price with owner before booking."
     return result
 
