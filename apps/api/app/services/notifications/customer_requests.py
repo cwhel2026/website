@@ -15,6 +15,9 @@ def acknowledgement_text(*, name, reference, postcode, service, area, total, bre
         "repair_review_requested": "We've received your repair quotation request. We'll discuss the damage with you and may request photographs before confirming a fixed quotation.",
         "estimate_requested": "Thank you for requesting your SurfaceCoat estimate. Here is a copy for your records.",
     }[intention]
+    photo_guidance = []
+    if intention in {"ready_to_book", "repair_review_requested", "flexible_booking"}:
+        photo_guidance = ["", "Please send a photograph of the whole driveway and close-ups of any damage. Include your quotation reference. You can reply to this email with photographs, or use the messaging options shown after submitting your enquiry.", ""]
     discount = breakdown.get("volume_discount") or {}
     repair = breakdown.get("repair_allowance") or {}
     lines = [f"Hello {name},", "", introduction, "", f"Reference: {reference}",
@@ -29,6 +32,7 @@ def acknowledgement_text(*, name, reference, postcode, service, area, total, bre
               "This email acknowledges your request. It is not a confirmed appointment or a fixed repair quotation.",
               "Any repairs, changes to the work and final price will be agreed with you before booking. Coating dates depend on suitable weather and surface conditions.",
               "", "You can reply to this email with any questions.", "", "SurfaceCoat Ltd", "Restore. Protect. Transform."]
+    lines[-3:-3] = photo_guidance
     return "\n".join(lines)
 
 
