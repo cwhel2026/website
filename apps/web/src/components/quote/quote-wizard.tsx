@@ -1016,9 +1016,10 @@ function StepContact({
 }
 
 function MessagingHandoff({ reference, total }: { reference: string; total: string | number }) {
-  const phone = (process.env.NEXT_PUBLIC_BUSINESS_MOBILE ?? "").trim();
-  const valid = /^\+44[1-9]\d{9}$/.test(phone);
-  const message = "Hi SurfaceCoat, I'm happy with my estimated quotation. Reference: " + reference +
+  const rawPhone = (process.env.NEXT_PUBLIC_BUSINESS_MOBILE ?? "").replace(/[\s()-]/g, "");
+  const phone = rawPhone.startsWith("07") ? "+44" + rawPhone.slice(1) : rawPhone;
+  const valid = /^\+447\d{9}$/.test(phone);
+  const message = "Hi SurfaceCoat, I'd like to discuss my estimated quotation. Reference: " + reference +
     ". Estimated price: £" + Number(total).toFixed(2) +
     ". I'd like to discuss booking and send photos of my driveway.";
   return <section className="mt-6 rounded-md border border-brand-gold bg-white p-4">
