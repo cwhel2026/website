@@ -54,6 +54,20 @@ def _submission_digest(body: InstantQuotationRequest, input_fingerprint: str) ->
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
+async def _unique_reference(db: AsyncSession) -> str:
+    """Keep existing four-hex reference format without collision failures.
+
+    A transaction advisory lock serialises reference allocation between API
+    instances; the quotation unique constraint remains the final safeguard.
+    """
+    await db.execute(text("SELECT pg_advisory_xact_lock(52701202)"))
+    for _ in range(100):
+        ref = _reference()
+        if not await db.scalar(select(Quotation.id).where(Quotation.reference == ref)):
+            return ref
+    raise HTTPException(status_code=503, detail="Unable to allocate quotation reference. Please retry.")
+
+
 async def load_active_service(db: AsyncSession, slug: str) -> Service:
     canonical = resolve_service_slug(slug)
     result = await db.execute(
@@ -181,7 +195,7 @@ async def persist_submitted_quotation(
     )
 
     quotation = Quotation(
-        reference=_reference(),
+        reference=await _unique_reference(db),
         customer_id=customer.id,
         enquiry_id=enquiry.id,
         property_id=prop.id,
