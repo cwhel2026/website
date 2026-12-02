@@ -245,6 +245,14 @@ async def persist_submitted_quotation(
         property_id=prop.id,
         note=body.photo_note,
     )
+    if getattr(body, "journey_token", None):
+        from app.services.quote_journey import link_journey
+        import logging
+        try:
+            async with db.begin_nested():
+                await link_journey(db, body.journey_token, fingerprint, quotation.id)
+        except Exception:
+            logging.getLogger(__name__).exception("Quote journey link unavailable")
     await queue_acknowledgement(db, quotation=quotation, enquiry=enquiry, customer=customer,
                                 prop=prop, service=service, breakdown=pricing.breakdown)
     await db.commit()

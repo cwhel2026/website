@@ -39,6 +39,7 @@ class ProvisionalQuotationOut(BaseModel):
     """Public price. No internal rates, travel, VAT splits or rounding lines."""
 
     input_fingerprint: str
+    journey_token: str | None = None
     priced_at: datetime
     covered: bool
     territory_name: str | None = None
@@ -103,6 +104,7 @@ class QuotationSubmitRequest(InstantQuotationRequest):
 
     input_fingerprint: str = Field(..., min_length=64, max_length=64)
     idempotency_key: str | None = Field(default=None, max_length=64)
+    journey_token: str | None = Field(default=None, max_length=64)
 
 
 class QuotationSectionOut(ORMModel):

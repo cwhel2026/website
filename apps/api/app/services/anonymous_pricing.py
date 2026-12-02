@@ -21,6 +21,7 @@ def pricing_event(body, out, pricing):
             "surface": body.surface_type.value, "condition": body.surface_condition.value,
             "sections": sections, "area_sqm": str(out.total_area_sqm),
             "total_gbp": str(out.total_gbp), "discount_percent": str(out.discount_percent),
+            "cost_breakdown": {key: str(costs[key]) for key in ("materials_gbp", "labour_gbp", "travel_gbp", "equipment_gbp", "consumables_gbp", "marketing_gbp", "total_cost_gbp") if costs.get(key) is not None},
             "estimated_cost_gbp": costs.get("total_cost_gbp"),
             "estimated_profit_gbp": costs.get("estimated_profit_gbp"),
             "repair_allowance_gbp": str(out.repair_allowance_gbp)}

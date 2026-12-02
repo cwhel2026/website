@@ -126,6 +126,15 @@ async def calculate_provisional_quotation(
     except Exception:
         logger.exception("Anonymous pricing event could not be recorded")
         await db.rollback()
+    try:
+        from app.services.quote_journey import issue_journey
+        async with db.begin_nested():
+            token = await issue_journey(db, fingerprint, body.postcode.upper().replace(" ", "")[:-3], service.slug)
+        await db.commit()
+        out.journey_token = token
+    except Exception:
+        logger.exception("Quote journey tracking unavailable")
+        await db.rollback()
     return out
 
 

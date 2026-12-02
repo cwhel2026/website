@@ -12,7 +12,7 @@ def acknowledgement_text(*, name, reference, postcode, service, area, total, bre
         "ready_to_book": "We've received your booking request. Our team will contact you to agree the final details and arrange a suitable date.",
         "callback_requested": "We've received your request for a call. Our team will contact you to discuss your estimate and next steps.",
         "flexible_booking": "We've received your flexible booking request. We'll contact you to discuss dates when we're working in your area and agree any additional saving.",
-        "repair_review_requested": "We've received your repair quotation request. We'll discuss the damage with you and may request photographs before confirming a fixed quotation.",
+        "repair_review_requested": "We've received your repair review request. Your quotation already includes a repair allowance. We'll review photographs and confirm whether any additional repair costs are necessary.",
         "estimate_requested": "Thank you for requesting your SurfaceCoat estimate. Here is a copy for your records.",
     }[intention]
     photo_guidance = []
@@ -27,10 +27,10 @@ def acknowledgement_text(*, name, reference, postcode, service, area, total, bre
                   f"Area discount: {discount['percent']}% (saving £{Decimal(str(discount.get('saving_gbp', 0))):,.2f})",
                   f"Discounted restoration: £{Decimal(str(discount['final_gbp'])):,.2f}"]
     if Decimal(str(repair.get("provisional_gbp", 0))) > 0:
-        lines += [f"Provisional repair allowance: £{Decimal(str(repair['provisional_gbp'])):,.2f}"]
-    lines += [f"Total estimated price: £{Decimal(str(total)):,.2f}", "",
+        lines += [f"Included repair allowance (subject to review): £{Decimal(str(repair['provisional_gbp'])):,.2f}"]
+    lines += [f"Total quotation: £{Decimal(str(total)):,.2f}", "",
               "This email acknowledges your request. It is not a confirmed appointment or a fixed repair quotation.",
-              "Any repairs, changes to the work and final price will be agreed with you before booking. Coating dates depend on suitable weather and surface conditions.",
+              "Any additional repair costs will be discussed and agreed with you before booking. Coating dates depend on suitable weather and surface conditions.",
               "", "You can reply to this email with any questions.", "", "SurfaceCoat Ltd", "Restore. Protect. Transform."]
     lines[-3:-3] = photo_guidance
     return "\n".join(lines)
