@@ -42,3 +42,34 @@ async def performance_evidence(db, days=30):
     return {"current": await cohort(boundary, now),
             "previous": await cohort(boundary - timedelta(days=days), boundary),
             "basis": "Saved non-test quotation creation cohorts, current status only. Not unique visitors, paid bookings, cash or actual profit. Older cohorts have longer to convert. No causal attribution to pricing or marketing changes. Small samples are exploratory only."}
+
+
+async def anonymous_activity(db, days=30):
+    """Notification-backed activity counts, independent of delivery success."""
+    from app.models.notifications import NotificationOutbox
+    from sqlalchemy import cast, Text
+    from sqlalchemy.dialects.postgresql import JSONB
+    if days not in (7, 30, 90):
+        raise ValueError("Unsupported evidence window")
+    now = datetime.now(UTC)
+    event = cast(NotificationOutbox.payload_json, JSONB)["pricing_event"]
+    district = event["postcode_district"].astext
+    service = event["service"].astext
+    async def window(start, end):
+        rows = (await db.execute(select(district, service, func.count(NotificationOutbox.id))
+            .where(NotificationOutbox.category == "anonymous_pricing",
+                   NotificationOutbox.channel == "telegram",
+                   NotificationOutbox.created_at >= start,
+                   NotificationOutbox.created_at < end,
+                   district.is_not(None), service.is_not(None))
+            .group_by(district, service)
+            .order_by(func.count(NotificationOutbox.id).desc(), district, service)
+            .limit(31))).all()
+        return {"start": start.isoformat(), "end": end.isoformat(),
+                "truncated": len(rows) > 30,
+                "groups": [{"district": d, "service": s, "calculation_events": n}
+                           for d,s,n in rows[:30]]}
+    boundary = now - timedelta(days=days)
+    return {"current": await window(boundary, now),
+            "previous": await window(boundary - timedelta(days=days), boundary),
+            "basis": "Recorded anonymous calculation events, deduplicated by identical inputs within ten-minute buckets. May include owner tests and repeated visitors. Not linked to saved quotes; no visitor conversion or abandonment rate can be inferred."}
