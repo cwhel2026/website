@@ -1,7 +1,8 @@
 """Owner-authored shared notes, stored as immutable audit events."""
 import json
 import re
-from sqlalchemy import select, text as sql_text
+from sqlalchemy import select, text as sql_text, cast, func
+from sqlalchemy.dialects.postgresql import JSONB
 from app.models.audit import AuditEvent
 from app.services.audit import record_audit
 
@@ -50,27 +51,85 @@ def parse_decision(text):
     return None
 
 
-async def decision_history(db):
-    rows = (await db.scalars(select(AuditEvent).where(
-        AuditEvent.action.in_([DECISION_ACTION, OUTCOME_ACTION]),
+async def decision_history(db, *, key_filter: str | None = None):
+    """Return the latest owner decision for each key, regardless of event volume.
+
+    Outcomes are selected by the exact decision revision. Older revisions'
+    outcomes never accidentally overwrite a new decision with the same key.
+    Normal assistant context remains limited to the 20 most recent keys.
+    """
+    if key_filter is not None and not re.fullmatch(KEY, key_filter):
+        return {}
+
+    key = func.jsonb_extract_path_text(cast(AuditEvent.detail_json, JSONB), "key")
+    ranked = (select(
+        AuditEvent.id.label("event_id"),
+        func.row_number().over(
+            partition_by=key,
+            order_by=(AuditEvent.created_at.desc(), AuditEvent.id.desc()),
+        ).label("revision_number"),
+    ).where(
+        AuditEvent.action == DECISION_ACTION,
         AuditEvent.actor_type == "telegram_owner",
-    ).order_by(AuditEvent.created_at.desc(), AuditEvent.id.desc()).limit(100))).all()
-    decisions, outcomes = {}, {}
+        key == key_filter if key_filter is not None else key.is_not(None),
+    ).subquery())
+    rows = (await db.scalars(
+        select(AuditEvent).where(
+            AuditEvent.id.in_(select(ranked.c.event_id).where(ranked.c.revision_number == 1))
+        ).order_by(AuditEvent.created_at.desc(), AuditEvent.id.desc()).limit(1 if key_filter else 20)
+    )).all()
+    decisions = {}
     for row in rows:
         try:
             data = json.loads(row.detail_json)
-            key = data["key"]
-            if not re.fullmatch(KEY, key):
+            candidate = data["key"]
+            if not isinstance(candidate, str) or not re.fullmatch(KEY, candidate):
                 continue
-            if row.action == DECISION_ACTION:
-                decisions.setdefault(key, {"decision": data["decision"], "reason": data["reason"],
-                    "revision": str(row.id), "recorded_at": row.created_at.isoformat()})
-            else:
-                outcomes.setdefault((key, data["revision"]), data["outcome"])
-        except (ValueError, KeyError, TypeError):
+            decision, reason = data["decision"], data["reason"]
+            if not isinstance(decision, str) or not isinstance(reason, str):
+                continue
+            decisions[candidate] = {
+                "decision": decision, "reason": reason, "revision": str(row.id),
+                "recorded_at": row.created_at.isoformat(),
+            }
+        except (TypeError, ValueError, KeyError):
             continue
-    return {key: {**value, "owner_reported_outcome": outcomes.get((key, value["revision"]))}
-            for key, value in list(decisions.items())[:20]}
+    if not decisions:
+        return {}
+
+    revisions = [entry["revision"] for entry in decisions.values()]
+    revision = func.jsonb_extract_path_text(cast(AuditEvent.detail_json, JSONB), "revision")
+    ranked_outcomes = (select(
+        AuditEvent.id.label("event_id"),
+        func.row_number().over(
+            partition_by=revision,
+            order_by=(AuditEvent.created_at.desc(), AuditEvent.id.desc()),
+        ).label("revision_number"),
+    ).where(
+        AuditEvent.action == OUTCOME_ACTION,
+        AuditEvent.actor_type == "telegram_owner",
+        revision.in_(revisions),
+    ).subquery())
+    outcome_rows = (await db.scalars(select(AuditEvent).where(
+        AuditEvent.id.in_(
+            select(ranked_outcomes.c.event_id).where(ranked_outcomes.c.revision_number == 1)
+        )
+    ))).all()
+    outcomes = {}
+    for row in outcome_rows:
+        try:
+            data = json.loads(row.detail_json)
+            candidate = data["key"]
+            revision_id = data["revision"]
+            value = data["outcome"]
+            if (isinstance(candidate, str) and candidate in decisions
+                    and isinstance(revision_id, str) and isinstance(value, str)
+                    and decisions[candidate]["revision"] == revision_id):
+                outcomes[candidate] = value
+        except (TypeError, ValueError, KeyError):
+            continue
+    return {key: {**details, "owner_reported_outcome": outcomes.get(key)}
+            for key, details in decisions.items()}
 
 
 async def decision_command(db, chat_id, text):
@@ -91,7 +150,7 @@ async def decision_command(db, chat_id, text):
         return f"Decision {key} recorded for all departments. No operational settings changed."
     match = re.fullmatch(r"/outcome (" + KEY + r") = (.{1,500})", text.strip())
     if match and match[2].strip():
-        rows = await decision_history(db)
+        rows = await decision_history(db, key_filter=match[1])
         if match[1] not in rows:
             return "No recent decision with that key."
         await record_audit(db, actor_type="telegram_owner", actor_id=str(chat_id),
