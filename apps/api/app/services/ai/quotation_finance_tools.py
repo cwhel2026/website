@@ -155,8 +155,8 @@ async def preview_quote(db: AsyncSession, *, postcode: str, service_slug: str, a
     from app.services.volume_discounts import SERVICES
     if service_slug not in SERVICES or not isinstance(postcode, str) or not 5 <= len(postcode.strip()) <= 10:
         return {"error": "An exact UK postcode and tarmac or block paving service are required."}
-    if not area_sqm.is_finite() or area_sqm <= 0 or area_sqm > 100000:
-        return {"error": "A positive area no greater than 100000m² is required."}
+    if not area_sqm.is_finite() or area_sqm <= 0 or area_sqm > 2500:
+        return {"error": "A positive area no greater than 2500m² is required for one preview section."}
     service = await db.scalar(select(Service).where(Service.slug == service_slug, Service.is_active.is_(True)))
     if service is None:
         return {"error": "Restoration service not configured."}
@@ -179,6 +179,10 @@ async def preview_quote(db: AsyncSession, *, postcode: str, service_slug: str, a
             "estimated_profit_gbp": str(result.estimated_contribution_gbp),
             "estimated_profit_margin_percent": str(costs.get("estimated_profit_margin_percent")),
             "estimated_working_days": result.breakdown.get("estimated_working_days"),
+            "vat_applied": bool(result.vat_charged),
+            "cost_breakdown": {key: str(costs[key]) if costs.get(key) is not None else None
+                for key in ("materials_gbp", "labour_gbp", "travel_gbp", "equipment_gbp",
+                            "consumables_gbp", "marketing_gbp", "total_cost_gbp")},
             "costs_provisional": costs.get("cost_inputs_provisional", True),
             "requires_owner_review": result.requires_approval,
             "warning": "Read-only estimate from the authoritative price engine. No quotation, booking, email or payment was created."}
