@@ -104,6 +104,7 @@ export const NAV_SECTIONS: NavSection[] = [
     title: "Accounting & finance",
     items: [
       { href: "/dashboard/finance-hub", label: "Money hub" },
+      { href: "/dashboard/finance-quality", label: "Payment reconciliation quality" },
       { href: "/dashboard/finance", label: "Finance" },
       { href: "/dashboard/invoices", label: "Invoices" },
       { href: "/dashboard/expenses", label: "Expenses" },
