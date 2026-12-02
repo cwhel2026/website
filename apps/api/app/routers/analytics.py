@@ -1,4 +1,5 @@
 from typing import Annotated
+from decimal import Decimal
 
 from fastapi import APIRouter, Depends
 
@@ -61,6 +62,38 @@ async def read_only_dashboard_summary(
     """Owner-only five-row summaries rather than transferring entire tables."""
     from app.services.dashboard_summary import dashboard_summary
     return await dashboard_summary(db)
+
+
+@router.get("/pricing-scenario")
+async def read_only_pricing_scenario(
+    db: Annotated[AsyncSession, Depends(get_db)],
+    _: Annotated[User, Depends(get_current_admin)],
+    postcode: str,
+    service_slug: str,
+    area_sqm: Decimal,
+    materials_factor: Decimal = None,
+    labour_factor: Decimal = None,
+    travel_factor: Decimal = None,
+) -> dict:
+    """Owner-only hypothetical cost modelling; never writes customer prices."""
+    from decimal import Decimal
+    from fastapi import HTTPException
+    from app.services.pricing_scenario import pricing_scenario
+
+    if not area_sqm.is_finite() or area_sqm < 1 or area_sqm > 2500:
+        raise HTTPException(422, "Area must be between 1 and 2500m²")
+    try:
+        result = await pricing_scenario(
+            db, postcode=postcode, service_slug=service_slug, area_sqm=area_sqm,
+            materials_factor=materials_factor if materials_factor is not None else Decimal("1"),
+            labour_factor=labour_factor if labour_factor is not None else Decimal("1"),
+            travel_factor=travel_factor if travel_factor is not None else Decimal("1"),
+        )
+    except ValueError as exc:
+        raise HTTPException(422, detail=str(exc)) from exc
+    if result.get("error"):
+        raise HTTPException(422, detail=result["error"])
+    return result
 
 
 @router.get("/command-centre")
