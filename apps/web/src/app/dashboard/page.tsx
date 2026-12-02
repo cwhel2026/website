@@ -40,6 +40,7 @@ type Invoice = {
 };
 type Approval = { id: string; title: string; status: string };
 type Watchdog = { count?: number; issues?: { title: string; severity: string }[] };
+type CompactSummary = {recent_quotes: Quotation[]; recent_enquiries: Enquiry[]; outstanding_invoices: Invoice[]; pending_approvals: Approval[]; lists_bounded_to: number};
 
 export default function DashboardOverviewPage() {
   const [director,setDirector] = useState<Director|null>(null);
@@ -92,13 +93,15 @@ export default function DashboardOverviewPage() {
     void Promise.all([
       load<Director>("/api/v1/business-director/overview",setDirector,"Director signals"),
       load<Command>("/api/v1/analytics/command-centre", setCommand, "Command centre"),
-      load<Quotation[]>("/api/v1/quotations", (q) => setQuotes(q), "Quotations"),
-      load<Enquiry[]>("/api/v1/crm/enquiries", (e) => setEnquiries(e), "Enquiries"),
+      load<CompactSummary>("/api/v1/analytics/dashboard-summary", (data) => {
+        setQuotes(data.recent_quotes);
+        setEnquiries(data.recent_enquiries);
+        setInvoices(data.outstanding_invoices);
+        setApprovals(data.pending_approvals);
+      }, "Dashboard lists"),
       load<Analytics>("/api/v1/analytics/overview", setAnalytics, "Analytics"),
       load<FinanceStatus>("/api/v1/finance/status", setFinance, "Finance status"),
       load<MarketingOverview>("/api/v1/marketing/surfacecoat/overview", setMarketing, "Marketing"),
-      load<Invoice[]>("/api/v1/finance/invoices", (i) => setInvoices(i), "Invoices"),
-      load<Approval[]>("/api/v1/approvals", (a) => setApprovals(a.filter((x) => x.status === "pending")), "Approvals"),
       load<Watchdog>("/api/v1/finance/insights/watchdog", setWatchdog, "Integration health"),
     ]).then(() => { if (active) { setLoading(false); setUpdated(new Date()); } });
     return () => { active = false; };
@@ -194,14 +197,14 @@ export default function DashboardOverviewPage() {
         <p className="mt-3 text-xs text-white/70">Recommendations only. External actions require separate approval.</p>
       </section>
       <div className="mt-8 grid gap-4 md:grid-cols-2">
-        <ListSection title="Recent quotations" empty={loading ? "Loading…" : errors.includes("Quotations") ? "Unavailable" : "No quotations yet."} items={quotes.length}>
+        <ListSection title="Latest quotations" empty={loading ? "Loading…" : errors.includes("Dashboard lists") ? "Unavailable" : "No quotations yet."} items={quotes.length}>
           {quotes.slice(0,5).map((q) => (
             <li key={q.reference} className="rounded-lg border border-white/10 bg-[#1a1a1a]/40 px-3 py-2">
               {q.reference} · {formatGbp(q.total_inc_vat_gbp)} · {q.status}
             </li>
           ))}
         </ListSection>
-        <ListSection title="Recent enquiries" empty={loading ? "Loading…" : errors.includes("Enquiries") ? "Unavailable" : "No enquiries yet."} items={enquiries.length}>
+        <ListSection title="Latest enquiries" empty={loading ? "Loading…" : errors.includes("Dashboard lists") ? "Unavailable" : "No enquiries yet."} items={enquiries.length}>
           {enquiries.slice(0,5).map((e) => (
             <li key={e.id} className="rounded-lg border border-white/10 bg-[#1a1a1a]/40 px-3 py-2">
               {e.stage} · {new Date(e.created_at).toLocaleString("en-GB")}
@@ -211,7 +214,7 @@ export default function DashboardOverviewPage() {
         <ListSection title="Upcoming jobs" empty={command ? "No scheduled jobs." : "Schedule unavailable."} items={command?.upcoming_visits.length ?? 0}>
           {command?.upcoming_visits.map(v => <li key={v.id} className="rounded-lg border border-white/10 p-3"><p className="font-semibold">{v.reference} · {v.type}</p><p>{new Date(v.start).toLocaleString("en-GB",{timeZone:"Europe/London"})}</p><p className="text-xs text-white/70">Recorded weather: {v.weather_suitable == null ? "Not assessed" : v.weather_suitable ? "Suitable" : "Unsuitable"}</p></li>)}
         </ListSection>
-        <ListSection title="Outstanding invoices" empty={loading ? "Loading…" : errors.includes("Invoices") ? "Unavailable" : "No outstanding invoices."} items={outstandingInvoices.length}>
+        <ListSection title="Outstanding invoices" empty={loading ? "Loading…" : errors.includes("Dashboard lists") ? "Unavailable" : "No outstanding invoices."} items={outstandingInvoices.length}>
           {outstandingInvoices.slice(0,5).map((inv, i) => (
             <li key={inv.invoice_number ?? i} className="rounded-lg border border-white/10 bg-[#1a1a1a]/40 px-3 py-2">
               {inv.invoice_number ?? "Invoice"} · {inv.status} ·{" "}
@@ -227,7 +230,7 @@ export default function DashboardOverviewPage() {
             </li>
           ))}
         </ListSection>
-        <ListSection title="Pending approvals" empty={loading ? "Loading…" : errors.includes("Approvals") ? "Unavailable" : "Nothing waiting for approval."} items={approvals.length}>
+        <ListSection title="Pending approvals" empty={loading ? "Loading…" : errors.includes("Dashboard lists") ? "Unavailable" : "Nothing waiting for approval."} items={approvals.length}>
           {approvals.slice(0,5).map((a) => (
             <li key={a.id} className="rounded-lg border border-white/10 bg-[#1a1a1a]/40 px-3 py-2">
               {a.title}
