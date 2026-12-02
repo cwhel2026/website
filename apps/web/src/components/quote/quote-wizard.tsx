@@ -46,6 +46,7 @@ type PackageItem = { title: string; detail: string };
 
 type ProvisionalQuotation = {
   input_fingerprint: string;
+  journey_token?: string | null;
   total_gbp: string | number | null;
   original_total_gbp?: string | number | null;
   discount_percent?: string | number;
@@ -323,6 +324,7 @@ export function QuoteWizard() {
       intention: state.intention || "estimate_requested",
       callback_preferred_time: state.callback_preferred_time.trim() || null,
       input_fingerprint: provisional.input_fingerprint,
+      journey_token: provisional.journey_token ?? null,
       idempotency_key: idempotencyKey,
       source: utm.source ?? "website",
       campaign: utm.campaign ?? null,
