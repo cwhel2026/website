@@ -6,8 +6,8 @@
   },
   "deploy": {
     "startCommand": "/app/start.sh",
-    "healthcheckPath": null,
-    "healthcheckTimeout": null,
+    "healthcheckPath": "/ready",
+    "healthcheckTimeout": 300,
     "restartPolicyType": "ON_FAILURE"
   }
 }
