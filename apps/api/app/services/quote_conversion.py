@@ -102,7 +102,7 @@ def customer_next_steps(
 ) -> str:
     del windows, photos_attached, repair_review
     if enquiry.intention == REPAIR_REVIEW_REQUESTED:
-        return "Thank you for your enquiry. If you are happy with your estimated price, our team will contact you to discuss any repairs and may request photographs. We will confirm your final quotation before arranging a booking."
+        return "Thank you for your enquiry. Your quotation includes a repair allowance. We will review photographs and confirm whether any additional repair costs are necessary."
     if enquiry.intention == FLEXIBLE_BOOKING:
         return "We have received your flexible booking request. Our team will contact you to agree your discounted price and dates when we are working in your area."
     if enquiry.intention == READY_TO_BOOK:
@@ -124,7 +124,7 @@ def confirmation_steps(enquiry: Enquiry) -> list[str]:
         return [
             "We review your enquiry and contact you personally.",
             "We may request photographs to assess any damage.",
-            "We agree your final repair price before arranging a booking.",
+            "We confirm whether any additional repair costs are necessary.",
         ]
     if enquiry.intention == FLEXIBLE_BOOKING:
         return ["We check dates when we are working in your area.", "We contact you to agree your discounted price and dates.", "Nothing is booked until we confirm it with you."]
