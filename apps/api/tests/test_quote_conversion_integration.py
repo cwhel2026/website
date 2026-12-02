@@ -99,6 +99,8 @@ def test_three_actions_save_intent_without_booking_or_fake_email(monkeypatch):
         assert "breakdown" not in booked_body
         assert "vat_gbp" not in booked_body
 
+        notifications_before_replay = _count("SELECT COUNT(*) FROM notification_outbox")
+        followups_before_replay = _count("SELECT COUNT(*) FROM owner_follow_ups")
         again = client.post(
             "/api/v1/quotations/submit",
             json=_payload(
@@ -111,6 +113,8 @@ def test_three_actions_save_intent_without_booking_or_fake_email(monkeypatch):
         )
         assert again.status_code == 200, again.text
         assert again.json()["reference"] == booked_body["reference"]
+        assert _count("SELECT COUNT(*) FROM notification_outbox") == notifications_before_replay
+        assert _count("SELECT COUNT(*) FROM owner_follow_ups") == followups_before_replay
 
         # An arbitrary person who reuses the key must never receive another
         # customer's reference, photo link, saved data or changed CRM state.
