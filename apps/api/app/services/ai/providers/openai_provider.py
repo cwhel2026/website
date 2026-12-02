@@ -75,6 +75,14 @@ async def chat_with_openai(
         except Exception:
             tool_data["anonymous_activity"] = {"error": "Anonymous activity evidence unavailable"}
         messages.insert(2, {"role": "user", "content": "Anonymous price activity (not linked to visitors or customers): " + json.dumps(tool_data["anonymous_activity"], default=str)[:12000]})
+    if re.search(r"conversion|funnel|calculation.*enquir|enquir.*calculation|price.*drop.?off|price.*submit|lead.*conversion", question, re.I):
+        try:
+            from app.services.quote_funnel_evidence import quotation_funnel_evidence
+            async with db.begin_nested():
+                tool_data["quote_funnel_evidence"] = await quotation_funnel_evidence(db)
+        except Exception:
+            tool_data["quote_funnel_evidence"] = {"error": "Linked quotation funnel evidence unavailable"}
+        messages.insert(2, {"role": "user", "content": "Verified first-party calculation link counts (not unique visitors or booked jobs): " + json.dumps(tool_data["quote_funnel_evidence"], default=str)[:16000]})
     consulted = False
     consultation_succeeded = False
     consultation_spec = {"type": "function", "function": {"name": "consult_colleague", "description": "Request a read-only specialist assessment when a decision needs another department.", "parameters": {"type": "object", "properties": {"department": {"type": "string", "enum": ["marketing", "finance", "personal_assistant"]}, "question": {"type": "string"}}, "required": ["department", "question"], "additionalProperties": False}}}
