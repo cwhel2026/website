@@ -43,6 +43,16 @@ async def quote_funnel(
     return await quotation_funnel_evidence(db, days=days)
 
 
+@router.get("/coating-deadlines")
+async def coating_deadlines(
+    db: Annotated[AsyncSession, Depends(get_db)],
+    _: Annotated[User, Depends(get_current_admin)],
+) -> dict:
+    """Owner-only washing-to-coating risk, read-only."""
+    from app.services.operations.coating_risk import coating_deadline_queue
+    return await coating_deadline_queue(db)
+
+
 @router.get("/command-centre")
 async def command_centre(
     db: Annotated[AsyncSession, Depends(get_db)],
