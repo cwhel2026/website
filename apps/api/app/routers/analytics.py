@@ -43,6 +43,16 @@ async def quote_funnel(
     return await quotation_funnel_evidence(db, days=days)
 
 
+@router.get("/dashboard-summary")
+async def read_only_dashboard_summary(
+    db: Annotated[AsyncSession, Depends(get_db)],
+    _: Annotated[User, Depends(get_current_admin)],
+) -> dict:
+    """Owner-only five-row summaries rather than transferring entire tables."""
+    from app.services.dashboard_summary import dashboard_summary
+    return await dashboard_summary(db)
+
+
 @router.get("/command-centre")
 async def command_centre(
     db: Annotated[AsyncSession, Depends(get_db)],
