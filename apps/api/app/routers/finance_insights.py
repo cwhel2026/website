@@ -210,6 +210,16 @@ async def reconciliation_overview(
     }
 
 
+@router.get("/reconciliation/quality")
+async def reconciliation_evidence_quality(
+    db: Annotated[AsyncSession, Depends(get_db)],
+    _: Annotated[User, Depends(get_current_admin)],
+) -> dict:
+    """Owner-only review of discrepancies and missing verification evidence."""
+    from app.services.finance.reconciliation_quality import reconciliation_quality
+    return await reconciliation_quality(db)
+
+
 @router.get("/reconciliation/payment-candidates")
 async def payment_candidates(
     db: Annotated[AsyncSession, Depends(get_db)],
