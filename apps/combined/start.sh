@@ -82,7 +82,9 @@ fi
 if curl -sfS "$READY_URL" >/dev/null 2>&1; then
   echo "[rmd-api] FastAPI GET ${READY_URL} OK (database)"
 else
-  echo "[rmd-api] WARN: GET ${READY_URL} not OK — check DATABASE_URL (no data reset)"
+  echo "[rmd-api] FATAL: GET ${READY_URL} returned non-ready — refusing to expose an unhealthy deployment" >&2
+  kill "$UVICORN_PID" 2>/dev/null || true
+  exit 1
 fi
 
 echo "[rmd-api] FastAPI ready (pid $UVICORN_PID)"
