@@ -81,22 +81,29 @@ async def test_new_decision_revision_does_not_inherit_old_revision_outcome():
     from app.services.audit import record_audit
     from app.services.ai.company_memory import DECISION_ACTION, OUTCOME_ACTION, decision_history
     async with SessionLocal() as db:
+        now = datetime.now(UTC)
         old = await record_audit(
             db, actor_type="telegram_owner", actor_id="regression-test",
             action=DECISION_ACTION, entity_type="company_decision",
             detail={"key": "revision_isolation_test", "decision": "Old plan", "reason": "Old reasons"},
         )
-        await record_audit(
+        old.created_at = now - timedelta(seconds=3)
+        await db.flush()
+        previous_outcome = await record_audit(
             db, actor_type="telegram_owner", actor_id="regression-test",
             action=OUTCOME_ACTION, entity_type="company_decision",
             detail={"key": "revision_isolation_test", "revision": str(old.id),
                     "outcome": "Old result"},
         )
+        previous_outcome.created_at = now - timedelta(seconds=2)
+        await db.flush()
         fresh = await record_audit(
             db, actor_type="telegram_owner", actor_id="regression-test",
             action=DECISION_ACTION, entity_type="company_decision",
             detail={"key": "revision_isolation_test", "decision": "New plan", "reason": "New reasons"},
         )
+        fresh.created_at = now - timedelta(seconds=1)
+        await db.flush()
         current = await decision_history(db, key_filter="revision_isolation_test")
         assert current["revision_isolation_test"]["revision"] == str(fresh.id)
         assert current["revision_isolation_test"]["owner_reported_outcome"] is None
