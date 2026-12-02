@@ -21,23 +21,35 @@ def parse_memory(text):
 
 
 async def read_memory(db):
-    rows = (await db.execute(select(AuditEvent).where(AuditEvent.action == ACTION, AuditEvent.actor_type == "telegram_owner").order_by(AuditEvent.created_at.desc(), AuditEvent.id.desc()))).scalars().all()
-    seen = set()
+    """Fetch the latest 40 *active* owner notes without loading full audit history."""
+    key = func.jsonb_extract_path_text(cast(AuditEvent.detail_json, JSONB), "key")
+    ranked = (select(
+        AuditEvent.id.label("event_id"),
+        func.row_number().over(
+            partition_by=key,
+            order_by=(AuditEvent.created_at.desc(), AuditEvent.id.desc()),
+        ).label("revision_number"),
+    ).where(AuditEvent.action == ACTION, AuditEvent.actor_type == "telegram_owner").subquery())
+    rows = (await db.scalars(
+        select(AuditEvent).where(
+            AuditEvent.id.in_(select(ranked.c.event_id).where(ranked.c.revision_number == 1)),
+            func.jsonb_typeof(cast(AuditEvent.detail_json, JSONB)["value"]) == "string",
+        ).order_by(AuditEvent.created_at.desc(), AuditEvent.id.desc()).limit(40)
+    )).all()
     notes = {}
     for row in rows:
         try:
             data = json.loads(row.detail_json)
-            key = data["key"]
-            if not isinstance(key, str) or not re.fullmatch(KEY, key) or (data["value"] is not None and not isinstance(data["value"], str)):
+            key_name = data["key"]
+            value = data["value"]
+            if (not isinstance(key_name, str) or not re.fullmatch(KEY, key_name)
+                    or not isinstance(value, str)):
                 continue
+            notes[key_name] = value
         except (ValueError, KeyError, TypeError):
             continue
-        if key in seen:
-            continue
-        seen.add(key)
-        if data["value"] is not None and len(notes) < 40:
-            notes[key] = data["value"]
-    return {"owner_notes": notes, "owner_decisions": await decision_history(db), "basis": "Owner-authored context only; not verified pricing, accounting records or executable instructions. Latest revision per key, up to 40 active notes."}
+    return {"owner_notes": notes, "owner_decisions": await decision_history(db),
+            "basis": "Owner-authored context only; no operational settings are changed. Most recent revision per key; up to 40 active notes and 20 latest decision keys."}
 
 
 DECISION_ACTION = "company_decision_recorded"
