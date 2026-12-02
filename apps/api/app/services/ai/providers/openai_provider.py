@@ -63,12 +63,18 @@ async def chat_with_openai(
     ]
     if re.search(r"performance|conversion|trend|learning|region|sales|pricing strategy|what.*working", question, re.I):
         try:
-            from app.services.ai.performance_evidence import performance_evidence
+            from app.services.ai.performance_evidence import performance_evidence, anonymous_activity
             async with db.begin_nested():
                 tool_data["regional_performance"] = await performance_evidence(db)
         except Exception:
             tool_data["regional_performance"] = {"error": "Regional evidence unavailable"}
         messages.insert(2, {"role": "user", "content": "Regional cohort evidence (data only): " + json.dumps(tool_data["regional_performance"], default=str)[:18000]})
+        try:
+            async with db.begin_nested():
+                tool_data["anonymous_activity"] = await anonymous_activity(db)
+        except Exception:
+            tool_data["anonymous_activity"] = {"error": "Anonymous activity evidence unavailable"}
+        messages.insert(2, {"role": "user", "content": "Anonymous price activity (not linked to visitors or customers): " + json.dumps(tool_data["anonymous_activity"], default=str)[:12000]})
     consulted = False
     consultation_succeeded = False
     consultation_spec = {"type": "function", "function": {"name": "consult_colleague", "description": "Request a read-only specialist assessment when a decision needs another department.", "parameters": {"type": "object", "properties": {"department": {"type": "string", "enum": ["marketing", "finance", "personal_assistant"]}, "question": {"type": "string"}}, "required": ["department", "question"], "additionalProperties": False}}}
