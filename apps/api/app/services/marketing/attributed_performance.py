@@ -14,7 +14,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.crm import Enquiry
+from app.models.crm import Enquiry, Customer
 from app.models.finance import Invoice, InvoiceStatus
 from app.models.jobs import Job, JobStatus
 from app.models.marketing import AdPlatform, AttributionEvent, RegionalCampaign
@@ -52,8 +52,8 @@ async def attributed_performance(db: AsyncSession, *, days: int = 30) -> dict:
 
     enquiry_ids = {e.enquiry_id for e in events if e.enquiry_id}
     linked_enquiries = (
-        (await db.scalars(select(Enquiry).where(
-            Enquiry.id.in_(enquiry_ids), Enquiry.is_test.is_(False)
+        (await db.scalars(select(Enquiry).join(Customer, Customer.id == Enquiry.customer_id).where(
+            Enquiry.id.in_(enquiry_ids), Enquiry.is_test.is_(False), Customer.is_test.is_(False)
         ))).all() if enquiry_ids else []
     )
     enquiry_to_quote = {e.id: e.quotation_id for e in linked_enquiries if e.quotation_id}
@@ -73,7 +73,10 @@ async def attributed_performance(db: AsyncSession, *, days: int = 30) -> dict:
     credit, ambiguous = single_touch_credit(pairs)
 
     quotes = ((await db.scalars(
-        select(Quotation).where(Quotation.id.in_(set(credit) | ambiguous), Quotation.is_test.is_(False))
+        select(Quotation).join(Customer, Customer.id == Quotation.customer_id).where(
+            Quotation.id.in_(set(credit) | ambiguous),
+            Quotation.is_test.is_(False), Customer.is_test.is_(False)
+        )
     )).all() if credit or ambiguous else [])
     quotes_by_id = {q.id: q for q in quotes}
     # Drop any missing/test quotations before generating linked results.
@@ -130,6 +133,7 @@ async def attributed_performance(db: AsyncSession, *, days: int = 30) -> dict:
         "events_truncated": truncated,
         "ambiguous_quotation_count": len(ambiguous & set(quotes_by_id)),
         "cross_channel_spend_validated": False,
+        "test_customer_records_excluded": True,
         "total_recorded_revenue_gbp": str(sum((D(x["recorded_collected_revenue_gbp"]) for x in results), D("0"))),
         "warning": (
             "Attributed invoice payments are not proof of actual profit. Labour and indirect costs may be "
