@@ -2,11 +2,12 @@
 
 import json
 import secrets
+import hashlib
 from datetime import UTC, datetime
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -18,6 +19,7 @@ from app.models.quotation import (
     QuotationStatus,
 )
 from app.models.quotation_idempotency import QuotationSubmissionIdempotency
+from app.models.quotation_photo import QuotePhotoSet
 from app.models.service import Service
 from app.services.customer_records import ensure_property, upsert_customer
 from app.services.geocode import geocode_postcode
@@ -40,6 +42,32 @@ def _reference() -> str:
     return f"SC-{stamp}-{suffix}"
 
 
+def _submission_digest(body: InstantQuotationRequest, input_fingerprint: str) -> str:
+    """The same key must never expose or modify another customer's quote.
+
+    A refreshed journey token is not a new submission. All other customer and
+    pricing inputs, including requested action and photographs, are immutable.
+    """
+    data = body.model_dump(mode="json", exclude={"idempotency_key", "journey_token"})
+    data["input_fingerprint"] = input_fingerprint
+    encoded = json.dumps(data, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
+async def _unique_reference(db: AsyncSession) -> str:
+    """Keep existing four-hex reference format without collision failures.
+
+    A transaction advisory lock serialises reference allocation between API
+    instances; the quotation unique constraint remains the final safeguard.
+    """
+    await db.execute(text("SELECT pg_advisory_xact_lock(52701202)"))
+    for _ in range(100):
+        ref = _reference()
+        if not await db.scalar(select(Quotation.id).where(Quotation.reference == ref)):
+            return ref
+    raise HTTPException(status_code=503, detail="Unable to allocate quotation reference. Please retry.")
+
+
 async def load_active_service(db: AsyncSession, slug: str) -> Service:
     canonical = resolve_service_slug(slug)
     result = await db.execute(
@@ -58,53 +86,40 @@ async def persist_submitted_quotation(
     input_fingerprint: str,
     idempotency_key: str | None,
 ) -> tuple[QuotationOut, Enquiry | None, bool, str]:
+    request_digest = _submission_digest(body, input_fingerprint)
     if idempotency_key:
-        existing = await db.execute(
-            select(QuotationSubmissionIdempotency).where(
-                QuotationSubmissionIdempotency.idempotency_key == idempotency_key
-            )
-        )
-        row = existing.scalar_one_or_none()
+        # Serialise concurrent submissions sharing a key, across API instances.
+        await db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:key))"),
+                         {"key": "surfacecoat-quotation:" + idempotency_key})
+        row = await db.scalar(select(QuotationSubmissionIdempotency).where(
+            QuotationSubmissionIdempotency.idempotency_key == idempotency_key
+        ))
         if row:
-            result = await db.execute(
-                select(Quotation)
-                .options(selectinload(Quotation.sections))
-                .where(Quotation.id == row.quotation_id)
-            )
-            q = result.scalar_one_or_none()
-            if q:
-                out = QuotationOut.model_validate(q)
-                calc = await db.execute(
-                    select(QuotationCalculation)
-                    .where(QuotationCalculation.quotation_id == q.id)
-                    .order_by(QuotationCalculation.version.desc())
-                    .limit(1)
-                )
-                calc_row = calc.scalar_one_or_none()
-                if calc_row:
-                    out.breakdown = json.loads(calc_row.breakdown_json)
-                enquiry = await db.get(Enquiry, q.enquiry_id) if q.enquiry_id else None
-                if enquiry is not None:
-                    apply_customer_intention(enquiry, body)
-                    enquiry.quotation_id = q.id
-                token = await link_photo_set(
-                    db,
-                    token=body.photo_token,
-                    quotation_id=q.id,
-                    enquiry_id=enquiry.id if enquiry is not None else q.enquiry_id,
-                    customer_id=q.customer_id,
-                    property_id=q.property_id,
-                    note=body.photo_note,
-                )
-                if enquiry:
-                    await queue_acknowledgement(db, quotation=q, enquiry=enquiry,
-                        customer=await db.get(Customer, q.customer_id),
-                        prop=await db.get(CustomerProperty, q.property_id),
-                        service=await db.get(Service, q.service_id), breakdown=out.breakdown or {})
+            # Legacy keys have no proof of the original payload: do not reveal a
+            # saved customer's information or update an unrelated enquiry.
+            if row.request_digest is None or row.request_digest != request_digest:
+                raise HTTPException(status_code=409, detail="This submission key belongs to a different request. Please calculate and submit your quotation again.")
+            q = await db.scalar(select(Quotation).options(selectinload(Quotation.sections))
+                                .where(Quotation.id == row.quotation_id))
+            if q is None:
+                raise HTTPException(status_code=409, detail="This submission key is no longer valid.")
+            out = QuotationOut.model_validate(q)
+            calc_row = await db.scalar(select(QuotationCalculation)
+                                      .where(QuotationCalculation.quotation_id == q.id)
+                                      .order_by(QuotationCalculation.version.desc()).limit(1))
+            if calc_row:
+                out.breakdown = json.loads(calc_row.breakdown_json)
+            enquiry = await db.get(Enquiry, q.enquiry_id) if q.enquiry_id else None
+            photo_set = await db.scalar(select(QuotePhotoSet).where(QuotePhotoSet.quotation_id == q.id))
+            if photo_set is None:
+                # Migration compatibility for an otherwise verified old quotation.
+                token = await link_photo_set(db, token=body.photo_token, quotation_id=q.id,
+                                             enquiry_id=q.enquiry_id, customer_id=q.customer_id,
+                                             property_id=q.property_id, note=None)
                 await db.commit()
-                if enquiry is not None:
-                    await db.refresh(enquiry)
-                return out, enquiry, False, token
+            else:
+                token = photo_set.token
+            return out, enquiry, False, token
 
     service = await load_active_service(db, body.service_slug)
     pricing, fingerprint, supported, unsupported_reason, territory = await price_quotation_inputs(
@@ -180,7 +195,7 @@ async def persist_submitted_quotation(
     )
 
     quotation = Quotation(
-        reference=_reference(),
+        reference=await _unique_reference(db),
         customer_id=customer.id,
         enquiry_id=enquiry.id,
         property_id=prop.id,
@@ -232,6 +247,7 @@ async def persist_submitted_quotation(
         db.add(
             QuotationSubmissionIdempotency(
                 idempotency_key=idempotency_key,
+                request_digest=request_digest,
                 quotation_id=quotation.id,
             )
         )

@@ -99,6 +99,8 @@ def test_three_actions_save_intent_without_booking_or_fake_email(monkeypatch):
         assert "breakdown" not in booked_body
         assert "vat_gbp" not in booked_body
 
+        notifications_before_replay = _count("SELECT COUNT(*) FROM notification_outbox")
+        followups_before_replay = _count("SELECT COUNT(*) FROM owner_follow_ups")
         again = client.post(
             "/api/v1/quotations/submit",
             json=_payload(
@@ -111,6 +113,43 @@ def test_three_actions_save_intent_without_booking_or_fake_email(monkeypatch):
         )
         assert again.status_code == 200, again.text
         assert again.json()["reference"] == booked_body["reference"]
+        assert _count("SELECT COUNT(*) FROM notification_outbox") == notifications_before_replay
+        assert _count("SELECT COUNT(*) FROM owner_follow_ups") == followups_before_replay
+
+        # An arbitrary person who reuses the key must never receive another
+        # customer's reference, photo link, saved data or changed CRM state.
+        other_customer = client.post(
+            "/api/v1/quotations/submit",
+            json=_payload(
+                fingerprint,
+                email="intruder@example.co.uk",
+                phone="07123456788",
+                intention="ready_to_book",
+                idempotency_key="conversion-book-1",
+            ),
+        )
+        assert other_customer.status_code == 409
+        assert booked_body["reference"] not in other_customer.text
+        assert "photo" not in other_customer.text.lower()
+
+        # Replays must not regress the original booking intention to an estimate
+        # even when the same customer sends a different request.
+        changed_intention = client.post(
+            "/api/v1/quotations/submit",
+            json=_payload(
+                fingerprint,
+                email="book.conversion@example.co.uk",
+                phone="07123456789",
+                intention="estimate_requested",
+                idempotency_key="conversion-book-1",
+            ),
+        )
+        assert changed_intention.status_code == 409
+        assert _count(
+            "SELECT COUNT(*) FROM enquiries WHERE intention = 'ready_to_book' "
+            "AND utm_campaign = 'spring-test'"
+        ) == 1
+        assert _count("SELECT COUNT(*) FROM customers WHERE email = 'intruder@example.co.uk'") == 0
 
         callback = client.post(
             "/api/v1/quotations/submit",

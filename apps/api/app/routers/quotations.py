@@ -149,7 +149,7 @@ async def submit_quotation(
     # A quotation request is itself permission to reply about this job.
     # Marketing consent stays optional and is never required.
     body.consent_service_messages = True
-    saved, enquiry, _created, photo_token = await persist_submitted_quotation(
+    saved, enquiry, created, photo_token = await persist_submitted_quotation(
         db,
         body,
         input_fingerprint=body.input_fingerprint,
@@ -162,7 +162,7 @@ async def submit_quotation(
         requires_coating=bool(service.requires_coating),
         service_slug=service.slug,
     )
-    if enquiry is not None:
+    if enquiry is not None and created:
         try:
             await follow_up_customer_request(
                 db,

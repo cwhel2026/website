@@ -14,6 +14,8 @@ class QuotationSubmissionIdempotency(Base):
     __tablename__ = "quotation_submission_idempotency"
 
     idempotency_key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    # SHA-256 of the original normalised submission, not customer PII in clear text.
+    request_digest: Mapped[str | None] = mapped_column(String(64), nullable=True)
     quotation_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("quotations.id", ondelete="CASCADE"), index=True
     )
