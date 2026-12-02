@@ -28,6 +28,21 @@ async def regional(
 ) -> dict:
     return await regional_analytics(db)
 
+@router.get("/quote-funnel")
+async def quote_funnel(
+    db: Annotated[AsyncSession, Depends(get_db)],
+    _: Annotated[User, Depends(get_current_admin)],
+    days: int = 30,
+) -> dict:
+    """Owner-only first-party calculation-to-quotation evidence; no PII."""
+    from fastapi import HTTPException
+    from app.services.quote_funnel_evidence import quotation_funnel_evidence
+
+    if days not in (7, 30, 90):
+        raise HTTPException(status_code=422, detail="Choose 7, 30 or 90 days")
+    return await quotation_funnel_evidence(db, days=days)
+
+
 @router.get("/command-centre")
 async def command_centre(
     db: Annotated[AsyncSession, Depends(get_db)],
