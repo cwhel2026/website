@@ -47,6 +47,7 @@ export const NAV_SECTIONS: NavSection[] = [
     items: [
       { href: "/dashboard", label: "Home" },
       { href: "/dashboard/analytics", label: "Analytics" },
+      { href: "/dashboard/pricing-intelligence", label: "Pricing intelligence" },
       { href: "/dashboard/system-health", label: "Integration health" },
       { href: "/dashboard/launch-readiness", label: "Launch readiness" },
     ],
