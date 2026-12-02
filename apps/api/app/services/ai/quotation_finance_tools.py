@@ -19,6 +19,10 @@ def _money(value) -> Decimal:
     return D(str(value or 0))
 
 
+def _optional_money(value):
+    return str(_money(value)) if value is not None else None
+
+
 def summarise(q: Quotation, breakdown: dict) -> dict:
     discount = breakdown.get("volume_discount") or {}
     costs = breakdown.get("costs") or {}
@@ -31,13 +35,13 @@ def summarise(q: Quotation, breakdown: dict) -> dict:
         "original_gbp": str(original), "discount_percent": str(discount.get("percent", 0)),
         "saving_gbp": str(saving), "final_gbp": str(final),
         "marketing_percent": str(discount.get("marketing_percent", 5)),
-        "materials_gbp": str(_money(costs.get("materials_gbp"))),
-        "labour_gbp": str(_money(costs.get("labour_gbp"))),
-        "travel_gbp": str(_money(costs.get("travel_gbp"))),
-        "equipment_gbp": str(_money(costs.get("equipment_gbp"))),
-        "consumables_gbp": str(_money(costs.get("consumables_gbp"))),
-        "marketing_gbp": str(_money(costs.get("marketing_gbp"))),
-        "estimated_total_cost_gbp": str(_money(costs.get("total_cost_gbp"))),
+        "materials_gbp": _optional_money(costs.get("materials_gbp")),
+        "labour_gbp": _optional_money(costs.get("labour_gbp")),
+        "travel_gbp": _optional_money(costs.get("travel_gbp")),
+        "equipment_gbp": _optional_money(costs.get("equipment_gbp")),
+        "consumables_gbp": _optional_money(costs.get("consumables_gbp")),
+        "marketing_gbp": _optional_money(costs.get("marketing_gbp")),
+        "estimated_total_cost_gbp": _optional_money(costs.get("total_cost_gbp")),
         "estimated_profit_gbp": str(q.estimated_contribution_gbp),
         "estimated_profit_margin_percent": str(costs.get("estimated_profit_margin_percent", round(float(breakdown.get("margin_ratio", 0)) * 100, 2))),
         "estimated_working_days": breakdown.get("estimated_working_days"),
@@ -125,6 +129,8 @@ async def maximum_margin_discount(db: AsyncSession, reference: str, target_margi
         return {"error": "VAT-inclusive discount threshold needs manual tax review."}
     original = _money(row["original_gbp"])
     # Marketing is a percentage of the discounted customer revenue.
+    if row["estimated_total_cost_gbp"] is None or row["marketing_gbp"] is None:
+        return {"error": "Historical cost components are missing; discount affordability cannot be verified."}
     costs_ex_marketing = _money(row["estimated_total_cost_gbp"]) - _money(row["marketing_gbp"])
     if original <= 0:
         return {"error": "A positive original price is required."}
