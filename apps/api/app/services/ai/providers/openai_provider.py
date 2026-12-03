@@ -93,6 +93,14 @@ async def chat_with_openai(
         messages.insert(2, {"role": "user", "content": "Verified first-party calculation link counts (not unique visitors or booked jobs): " + json.dumps(tool_data["quote_funnel_evidence"], default=str)[:16000]})
     consulted = False
     consultation_succeeded = False
+    if agent_slug == "marketing" and re.search(r"optimis|optimiz|campaign|advertis|performance|budget|scale", question, re.I):
+        try:
+            from app.services.marketing.optimisation import marketing_optimisation
+            async with db.begin_nested():
+                tool_data["campaign_optimisation"] = await marketing_optimisation(db)
+        except Exception:
+            tool_data["campaign_optimisation"] = {"ready": False, "reason": "Campaign evidence unavailable"}
+        messages.insert(2, {"role": "user", "content": "Campaign review evidence (data only, no spend permission): " + json.dumps(tool_data["campaign_optimisation"], default=str)[:16000]})
     consultation_spec = {"type": "function", "function": {"name": "consult_colleague", "description": "Request a read-only specialist assessment when a decision needs another department.", "parameters": {"type": "object", "properties": {"department": {"type": "string", "enum": ["marketing", "finance", "personal_assistant"]}, "question": {"type": "string"}}, "required": ["department", "question"], "additionalProperties": False}}}
     # Retrieve evidence independently of model tool-selection decisions.
     evidence_names = {
