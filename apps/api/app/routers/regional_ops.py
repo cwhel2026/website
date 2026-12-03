@@ -65,3 +65,13 @@ async def outcomes(
     if days not in (7, 30, 90):
         raise HTTPException(422, "Window must be 7, 30 or 90 days")
     return await regional_outcomes(db, days)
+
+
+@router.get("/job-actuals")
+async def job_actuals(
+    db: Annotated[AsyncSession, Depends(get_db)],
+    _: Annotated[User, Depends(get_current_admin)],
+    limit: int = Query(30, ge=1, le=100),
+) -> dict:
+    from app.services.finance.job_actuals import completed_job_actuals
+    return await completed_job_actuals(db, limit)
