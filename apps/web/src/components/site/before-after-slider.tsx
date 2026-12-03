@@ -11,6 +11,7 @@ type Props = {
   afterLabel?: string;
   caption: string;
   priority?: boolean;
+  dark?: boolean;
 };
 
 function SlideImage({ asset, sizes, priority }: { asset: MediaAsset; sizes: string; priority: boolean }) {
@@ -37,6 +38,7 @@ export function BeforeAfterSlider({
   afterLabel = "After",
   caption,
   priority = false,
+  dark = false,
 }: Props) {
   const [pct, setPct] = useState(50);
   const dragging = useRef(false);
@@ -51,7 +53,7 @@ export function BeforeAfterSlider({
   return (
     <figure className="space-y-3">
       <div
-        className="relative aspect-[16/10] w-full cursor-col-resize touch-none select-none overflow-hidden border border-white/10 bg-brand-ink"
+        className="relative aspect-[16/10] w-full cursor-col-resize touch-pan-y select-none overflow-hidden rounded-xl border border-white/10 bg-brand-ink"
         role="slider"
         aria-label="Compare the surface before and after restoration"
         aria-valuemin={0}
@@ -71,6 +73,7 @@ export function BeforeAfterSlider({
           if (!dragging.current) return;
           move(e.clientX, e.currentTarget.getBoundingClientRect());
         }}
+        onPointerCancel={() => { dragging.current = false; }}
         onPointerUp={(e) => {
           dragging.current = false;
           try {
@@ -103,7 +106,7 @@ export function BeforeAfterSlider({
           {afterLabel}
         </span>
       </div>
-      <figcaption className="text-sm leading-relaxed text-brand-ink/70">{caption}</figcaption>
+      <figcaption className={`text-xs leading-relaxed ${dark ? "text-white/75" : "text-brand-ink/70"}`}>{caption}</figcaption>
     </figure>
   );
 }
