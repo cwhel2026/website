@@ -31,10 +31,12 @@ test("public navigation reaches each section", async ({ page }) => {
   }
 });
 
-test("quote wizard starts at location step", async ({ page }) => {
+test("quote wizard starts with surface and postcode", async ({ page }) => {
   await page.goto("/quote");
   await expect(page.getByRole("heading", { name: "Your instant estimate" })).toBeVisible();
-  await expect(page.getByText("Location").first()).toBeVisible();
+  await expect(page.getByText("Your surface", { exact: true }).first()).toBeVisible();
+  await expect(page.getByLabel("Postcode", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Continue", exact: true })).toBeDisabled();
 });
 
 test("commercial enquiry form", async ({ page }) => {
