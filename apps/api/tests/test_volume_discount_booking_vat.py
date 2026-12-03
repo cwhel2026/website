@@ -22,9 +22,9 @@ D = Decimal
 @pytest.mark.parametrize(
     "slug,surface,rate,area,percent,expected_original,expected_gross",
     [
-        ("tarmac-driveway-restoration", SurfaceType.TARMAC, "10", "500", 20, "6105", "4884.00"),
-        ("block-paving-cleaning-sealing", SurfaceType.BLOCK_PAVING, "12", "84", 3, "1315", "1275.55"),
-        ("tarmac-driveway-restoration", SurfaceType.TARMAC, "10", "49", 0, "695", "695.00"),
+        ("tarmac-driveway-restoration", SurfaceType.TARMAC, "10", "500", 45.1, "7605", "4175"),
+        ("block-paving-cleaning-sealing", SurfaceType.BLOCK_PAVING, "12", "84", 13.86, "1515", "1305"),
+        ("tarmac-driveway-restoration", SurfaceType.TARMAC, "10", "49", 5.36, "840", "795"),
     ],
 )
 async def test_vat_quotes_reconcile_through_deposit(
@@ -74,7 +74,7 @@ async def test_vat_quotes_reconcile_through_deposit(
 
 
 @pytest.mark.asyncio
-async def test_non_vat_500_sqm_customer_quote_stays_4056(monkeypatch):
+async def test_non_vat_500_sqm_hybrid_quote(monkeypatch):
     profile = PricingProfile(id=uuid4(), name="surfacecoat-approved-restoration", version=3)
     profile.rules = [
         PricingRule(rule_type=PricingRuleType.PER_SQM, surface_type=SurfaceType.TARMAC,
@@ -96,9 +96,8 @@ async def test_non_vat_500_sqm_customer_quote_stays_4056(monkeypatch):
         distance_km_from_base=D("32.18688"), driving_hours_one_way=D("0.5"),
         charge_vat=False,
     ))
-    # This profile includes £86 round-trip travel, so its original is £5090,
-    # distinct from the customer's previous £5070 Preston example.
-    assert quote.total_inc_vat_gbp == D("4072.00")
-    assert quote.breakdown["volume_discount"]["percent"] == 20
+    # Hybrid price includes £86 travel and the monotonic discount floor.
+    assert quote.total_inc_vat_gbp == D("3480")
+    assert quote.breakdown["volume_discount"]["percent"] == 45.11
     assert quote.subtotal_ex_vat_gbp == quote.total_inc_vat_gbp
     assert quote.vat_gbp == 0

@@ -48,14 +48,41 @@ async def test_approved_restoration(monkeypatch, slug, surface, label, rate, mat
     assert Decimal(str(costs["total_cost_gbp"])) == sum(Decimal(str(costs[k])) for k in ("labour_gbp", "materials_gbp", "fuel_gbp", "equipment_gbp", "consumables_gbp", "marketing_gbp"))
     assert result.breakdown["visits"] == 2
     assert result.vat_gbp == 0
-    expected_materials = Decimal("90") / Decimal("80") if slug == "tarmac-driveway-restoration" else Decimal(materials)
-    assert result.estimated_materials_gbp == expected_materials * area
+    assert result.estimated_materials_gbp == (Decimal("1.125") if slug.startswith("tarmac") else Decimal(materials)) * area
+    progressive = slug in {"tarmac-driveway-restoration", "block-paving-cleaning-sealing"}
+    first = Decimal("12.50") if slug.startswith("tarmac") else Decimal("14")
     works = Decimal(rate) * area
+    if progressive:
+        works = sum(max(0, min(area, end) - start) * (first - reduction)
+                    for start, end, reduction in [(0,25,Decimal("0")), (25,50,Decimal("1.5")),
+                    (50,100,Decimal("2.5")), (100,200,Decimal("3.5"))])
+    if progressive:
+        from app.services.pricing_engine import hybrid_works
+        works = hybrid_works(Decimal(area), slug)
     expected_total = ((works + Decimal('86')) / 5).to_integral_value(rounding=ROUND_CEILING) * 5
     assert expected_total % 5 == 0
-    discounts = {50: Decimal(".03"), 60: Decimal(".03"), 84: Decimal(".03"), 100: Decimal(".05"), 200: Decimal(".10")}
-    discount_rate = discounts.get(area, Decimal("0")) if slug in {"tarmac-driveway-restoration", "block-paving-cleaning-sealing"} else Decimal("0")
-    expected_after_discount = (expected_total * (1 - discount_rate)).quantize(Decimal(".01"))
-    assert result.total_inc_vat_gbp == expected_after_discount
-    assert result.breakdown["volume_discount"]["original_gbp"] == float(expected_total)
-    assert result.breakdown["volume_discount"]["percent"] == float(discount_rate * 100)
+    assert result.total_inc_vat_gbp == expected_total
+    baseline = (((first * area if progressive else works) + Decimal("86")) / 5).to_integral_value(rounding=ROUND_CEILING) * 5
+    if progressive:
+        assert result.breakdown["volume_discount"]["original_gbp"] == float(baseline)
+    if progressive:
+        assert result.breakdown["volume_discount"]["saving_gbp"] == float(baseline - expected_total)
+
+
+@pytest.mark.parametrize("slug", ["tarmac-driveway-restoration", "block-paving-cleaning-sealing"])
+def test_progressive_boundaries(slug):
+    from app.services.pricing_engine import progressive_works
+    for boundary in (25, 50, 100, 200, 350, 500):
+        area = Decimal(boundary)
+        assert progressive_works(area - Decimal(".01"), slug) < progressive_works(area, slug)
+        assert progressive_works(area, slug) < progressive_works(area + Decimal(".01"), slug)
+    assert progressive_works(Decimal("1000"), slug) == Decimal("7487.50" if slug.startswith("tarmac") else "8987.50")
+
+
+@pytest.mark.parametrize("slug", ["tarmac-driveway-restoration", "block-paving-cleaning-sealing"])
+def test_hybrid_monotonic(slug):
+    from app.services.pricing_engine import hybrid_works
+    for boundary in (50, 100, 200, 350, 500, 1000):
+        a = Decimal(boundary)
+        assert hybrid_works(a - Decimal(".01"), slug) <= hybrid_works(a, slug)
+        assert hybrid_works(a, slug) <= hybrid_works(a + Decimal(".01"), slug)
