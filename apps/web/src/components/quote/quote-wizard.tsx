@@ -8,7 +8,7 @@ import { apiGet, apiPost } from "@/lib/api";
 import { trackFunnel, getStoredUtm } from "@/lib/analytics";
 
 const STORAGE_KEY = "rmd_quote_draft";
-const STEPS = ["Location", "Surface", "Measurements", "Condition", "Preparation", "Quote", "Contact"];
+const STEPS = ["Your surface", "Your driveway", "Your price", "Next steps"];
 
 function publicQuoteError(message: string): string {
   if (message.toLowerCase().includes("not configured")) {
@@ -282,7 +282,7 @@ export function QuoteWizard() {
         return;
       }
       setProvisional(data);
-      void trackFunnel("quote_estimate", 5);
+      void trackFunnel("quote_estimate", 2);
     } catch (err) {
       if (err instanceof ApiError) {
         setError(
@@ -333,7 +333,7 @@ export function QuoteWizard() {
       const data = await apiPost<SavedQuotation>("/api/v1/quotations/submit", payload);
       setSaved(data);
       sessionStorage.removeItem(STORAGE_KEY);
-      void trackFunnel("quote_complete", 6);
+      void trackFunnel("quote_complete", 3);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save your quotation.");
     } finally {
@@ -341,16 +341,24 @@ export function QuoteWizard() {
     }
   }
 
-  function next() {
+  async function next() {
+    setError(null);
     void trackFunnel("quote_step", step);
-    if (step === 1 && !surfaceService(state.surface_type)) return;
-    if (step === 2 && totalSqm <= 0) {
-      setError("Enter at least one measurement section before continuing.");
-      return;
-    }
-    if (step === 4) void showEstimate();
-    else if (step === 5 && !provisional) void calculateProvisional();
-    else setStep((s) => Math.min(s + 1, STEPS.length - 1));
+    if (step === 0) {
+      if (!state.postcode.trim() || !surfaceService(state.surface_type)) return;
+      await checkCoverage();
+      setStep(1);
+    } else if (step === 1) {
+      const valid = state.sections.every(s => {
+        const values = s.area_sqm ? [Number(s.area_sqm)] : [Number(s.length_m), Number(s.width_m)];
+        return values.every(v => Number.isFinite(v) && v > 0);
+      });
+      if (!valid || !Number.isFinite(totalSqm) || totalSqm <= 0) {
+        setError("Enter positive measurements for every section, or remove unused sections.");
+        return;
+      }
+      await showEstimate();
+    } else if (step === 2 && !provisional) await calculateProvisional();
   }
 
   function back() {
@@ -360,12 +368,12 @@ export function QuoteWizard() {
   function chooseAction(intention: QuoteState["intention"]) {
     patch({ intention });
     setError(null);
-    setStep(6);
+    setStep(3);
   }
 
   async function showEstimate() {
     setError(null);
-    setStep(5);
+    setStep(2);
     await calculateProvisional();
   }
 
@@ -390,7 +398,7 @@ export function QuoteWizard() {
           <div className="mt-2 h-1 bg-brand-line" aria-hidden>
             <div className="h-full bg-brand-gold" style={{ width: `${((step + 1) / STEPS.length) * 100}%` }} />
           </div>
-          <ol className="mt-3 hidden grid-cols-7 gap-2 sm:grid">
+          <ol className="mt-3 hidden grid-cols-4 gap-2 sm:grid">
             {STEPS.map((label, i) => (
               <li
                 key={label}
@@ -405,23 +413,19 @@ export function QuoteWizard() {
         </div>
 
         </>}
-        <div className="mt-6 border border-brand-line bg-white p-4 md:p-10">
+        <div className="mx-auto mt-6 max-w-3xl rounded-2xl border border-brand-line bg-white p-5 shadow-sm md:p-10">
           {step === 0 && (
-            <StepLocation
-              state={state}
-              patch={patch}
-              loading={loading}
-              error={error}
-              onCheck={checkCoverage}
-            />
+            <><StepSurface state={state} patch={patch} /><div className="mt-8 border-t border-brand-line pt-6"><StepLocation state={state} patch={patch} loading={loading} error={error} onCheck={checkCoverage} /></div></>
           )}
-          {step === 1 && <StepSurface state={state} patch={patch} />}
+          {step === 1 && (
+            <><StepMeasurements state={state} patch={patch} totalSqm={totalSqm} />
+            <div className="mt-5 rounded-lg bg-brand-paper p-4"><p className="font-semibold">Need help measuring?</p><button type="button" className="btn-secondary mt-3 w-full" onClick={() => setMeasuringVisit(true)}>Request a measuring visit</button></div>
+            <div className="mt-8 border-t border-brand-line pt-6"><StepCondition state={state} patch={patch} /></div>
+            <div className="mt-6 rounded-lg bg-brand-paper p-4"><StepPrep state={state} patch={patch} /></div>
+            {state.covered === false && <p className="mt-4 text-sm text-amber-800">Your postcode is outside our current coverage. Our team may need to review your request.</p>}
+            {error && <p role="alert" className="mt-4 text-sm text-red-700">{error}</p>}</>
+          )}
           {step === 2 && (
-            <><StepMeasurements state={state} patch={patch} totalSqm={totalSqm} /><div className="mt-5 rounded-md bg-brand-paper p-4"><h3 className="font-semibold">Struggling to measure your driveway?</h3><p className="mt-2 text-sm">We can arrange a visit to measure your surface and provide a quotation.</p><button type="button" className="btn-secondary mt-3 w-full" onClick={() => setMeasuringVisit(true)}>Request a measuring visit</button></div></>
-          )}
-          {step === 3 && <StepCondition state={state} patch={patch} />}
-          {step === 4 && <StepPrep state={state} patch={patch} />}
-          {step === 5 && (
             <StepQuote
               result={provisional}
               loading={loading}
@@ -430,7 +434,7 @@ export function QuoteWizard() {
               onChoose={chooseAction}
             />
           )}
-          {step === 6 && (
+          {step === 3 && (
             <StepContact
               state={state}
               patch={patch}
@@ -448,18 +452,18 @@ export function QuoteWizard() {
                 Return to homepage
               </Link>
             ) : (
-              <button type="button" onClick={back} disabled={step === 0} className="btn-secondary disabled:opacity-40">
+              <button type="button" onClick={back} disabled={step === 0 || loading || submitting} className="btn-secondary disabled:opacity-40">
                 Back
               </button>
             )}
-            {step < 6 && !(step === 5 && provisional) && !saved && (
+            {step < 3 && !(step === 2 && provisional) && !saved && (
               <button
                 type="button"
-                onClick={next}
-                disabled={step === 0 && !state.postcode.trim()}
+                onClick={() => void next()}
+                disabled={loading || (step === 0 && (!state.postcode.trim() || !surfaceService(state.surface_type)))}
                 className="btn-primary"
               >
-                {step === 5 ? "Calculate estimate" : "Continue"}
+                {loading ? "Please wait…" : step === 1 || step === 2 ? "Calculate my estimate" : "Continue"}
               </button>
             )}
           </div>
@@ -490,7 +494,7 @@ function StepLocation({
         Postcode
         <input
           value={state.postcode}
-          onChange={(e) => patch({ postcode: e.target.value.toUpperCase() })}
+          onChange={(e) => patch({ postcode: e.target.value.toUpperCase(), covered: null, territoryName: "" })}
           className="mt-1 w-full rounded-md border border-stone-line px-4 py-3"
           autoComplete="postal-code"
           required
@@ -521,7 +525,7 @@ function StepSurface({state, patch}: {state: QuoteState; patch: (p: Partial<Quot
     <div className="mt-6 grid gap-3 sm:grid-cols-2">
       {SURFACE_TYPES.map(s => <button key={s.value} type="button" aria-pressed={state.surface_type === s.value}
         onClick={() => patch({surface_type:s.value, service_slug: surfaceService(s.value), surface_condition:"good", visible_damage:"", requires_washing:true, customer_washed_already:false})}
-        className={`min-h-12 border p-4 text-left transition ${state.surface_type === s.value ? "border-brand-ink bg-brand-paper" : "border-brand-line"}`}>
+        className={`min-h-16 rounded-xl border p-4 text-left transition ${state.surface_type === s.value ? "border-brand-ink bg-brand-paper" : "border-brand-line"}`}>
         <span className="font-semibold">{s.label}</span><span className="mt-1 block text-xs text-asphalt/65">{s.hint}</span>
       </button>)}
     </div>
@@ -573,6 +577,7 @@ function StepMeasurements({
             className="rounded border px-3 py-2 md:col-span-2"
           />
           <input
+            aria-label="Length in metres"
             placeholder="Length (m)"
             inputMode="decimal"
             value={section.length_m}
@@ -580,6 +585,7 @@ function StepMeasurements({
             className="rounded border px-3 py-2"
           />
           <input
+            aria-label="Width in metres"
             placeholder="Width (m)"
             inputMode="decimal"
             value={section.width_m}
@@ -587,6 +593,7 @@ function StepMeasurements({
             className="rounded border px-3 py-2"
           />
           <input
+            aria-label="Area in square metres"
             placeholder="Or area (m²)"
             inputMode="decimal"
             value={section.area_sqm}
@@ -595,6 +602,7 @@ function StepMeasurements({
           />
         </div>
       ))}
+      {state.sections.length > 1 && <button type="button" className="mt-3 mr-4 text-sm underline" onClick={() => patch({sections: state.sections.slice(0, -1)})}>Remove last section</button>}
       <button
         type="button"
         className="mt-3 text-sm font-semibold text-restore-dark"
@@ -644,7 +652,7 @@ function ConditionRadios({
   return (
     <div className="mt-4 space-y-2">
       {CONDITIONS.map((c, index) => (
-        <label key={c.value} className="flex cursor-pointer items-center gap-3 rounded-lg border border-stone-line px-4 py-3">
+        <label key={c.value} className={`flex cursor-pointer items-center gap-3 rounded-lg border px-4 py-4 ${state.surface_condition === c.value ? "border-brand-ink bg-brand-paper" : "border-stone-line"}`}>
           <input
             type="radio"
             name="condition"
@@ -735,12 +743,12 @@ function QuoteResultCard({
   const cleanTitle = (title: string) => title.replace(/Marl Coatings |Creteprint /g, "");
   return (
     <div className="mx-auto max-w-md space-y-4 text-brand-ink">
-      <div className="text-center">
-        <p className="text-sm font-semibold tracking-wide">Your SurfaceCoat quotation</p>
+      <div className="rounded-xl bg-brand-ink p-6 text-center text-white">
+        <p className="text-sm font-semibold tracking-wide text-brand-gold">Your SurfaceCoat estimate</p>
         <p className="mt-2 font-display text-4xl font-semibold">{money(result.total_gbp)}</p>
         {result.vat_applied && <p className="text-xs">Including VAT</p>}
-        {Number(result.discount_percent ?? 0) > 0 && <p className="mt-2 text-sm font-semibold text-restore-dark">{Number(result.discount_percent)}% volume discount · You save {money(result.discount_saving_gbp)}</p>}
-        {!repairs && <p className="mt-2 text-sm">Fixed restoration price based on your supplied measurements.</p>}
+        {Number(result.discount_percent ?? 0) > 0 && <p className="mt-2 text-sm font-semibold text-brand-gold">{Number(result.discount_percent)}% volume discount · You save {money(result.discount_saving_gbp)}</p>}
+        {!repairs && <p className="mt-2 text-sm">Restoration estimate based on your supplied measurements.</p>}
       </div>
       {repairs && <dl className="space-y-2 rounded-md border border-brand-line p-3 text-sm">
         <div className="flex justify-between gap-2"><dt>Fixed restoration price</dt><dd>{money(result.restoration_discounted_gbp)}</dd></div>
@@ -751,7 +759,7 @@ function QuoteResultCard({
         <p className="mt-1">{repairs ? "Your quotation includes a repair allowance. Send us your details and photographs so we can confirm whether any additional repair costs are necessary." : "Send us your details and we'll be in touch to arrange your restoration."}</p>
         {result.requires_review && !repairs && <p className="mt-1">Our team will review your quotation before confirming your booking.</p>}
       </div>
-      <button type="button" onClick={() => onChoose(repairs ? "repair_review_requested" : "ready_to_book")} className="w-full rounded-md bg-brand-gold px-4 py-4 font-semibold">{repairs ? "Confirm my repair costs" : "Happy with my price"}</button>
+      <button type="button" onClick={() => onChoose(repairs ? "repair_review_requested" : "ready_to_book")} className="w-full rounded-md bg-brand-gold px-4 py-4 font-semibold">{repairs ? "Confirm my repair costs" : "Request my booking"}</button>
       <button type="button" onClick={() => onChoose("callback_requested")} className="w-full rounded-md border border-brand-ink bg-white px-4 py-3 font-semibold">Request a callback</button>
       <div className="text-sm">
         <h3 className="font-semibold">Your price includes</h3>
