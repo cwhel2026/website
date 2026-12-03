@@ -18,6 +18,8 @@ from app.services.pricing_engine import PricingInput, QuotationSectionInput, cal
 ])
 @pytest.mark.parametrize("area", [10, 18, 20, 50, 60, 84, 100, 200])
 async def test_approved_restoration(monkeypatch, slug, surface, label, rate, materials, expected, area):
+    monkeypatch.setenv("SURFACECOAT_VAN_MPG", "30")
+    monkeypatch.setenv("SURFACECOAT_DIESEL_GBP_PER_LITRE", "1.50")
     profile = PricingProfile(id=uuid4(), name="surfacecoat-approved-restoration", version=3)
     profile.rules = [
         PricingRule(rule_type=PricingRuleType.PER_SQM, surface_type=surface, label=label,
@@ -37,7 +39,13 @@ async def test_approved_restoration(monkeypatch, slug, surface, label, rate, mat
         requires_washing=False, customer_washed_already=True, territory=None,
         distance_km_from_base=Decimal("32.18688"), driving_hours_one_way=Decimal(".5"),
     ))
-    assert result.estimated_travel_gbp == Decimal("86")
+    assert result.estimated_travel_gbp == Decimal("86")  # frozen customer charge
+    costs = result.breakdown["costs"]
+    assert costs["travel_charge_gbp"] == 86
+    assert costs["fuel_gbp"] == costs["travel_gbp"] == 18.18
+    assert costs["travel_miles"] == 80
+    assert costs["travel_cost_basis"] == "estimated_fuel_only_v1"
+    assert Decimal(str(costs["total_cost_gbp"])) == sum(Decimal(str(costs[k])) for k in ("labour_gbp", "materials_gbp", "fuel_gbp", "equipment_gbp", "consumables_gbp", "marketing_gbp"))
     assert result.breakdown["visits"] == 2
     assert result.vat_gbp == 0
     assert result.estimated_materials_gbp == Decimal(materials) * area
