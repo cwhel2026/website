@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 import json
+import os
 from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal
 from uuid import UUID
 
@@ -35,6 +36,23 @@ SPEC_DRIVING_GBP_PER_HOUR = Decimal("25")
 # Same planning speed the scheduler uses for drive-time estimates.
 ASSUMED_SPEED_KMH = Decimal("45")
 KM_PER_MILE = Decimal("1.609344")
+
+
+def fuel_assumptions() -> tuple[Decimal, Decimal, str]:
+    """UK imperial MPG and GBP/litre; defaults are estimates, not receipts."""
+    try:
+        mpg = Decimal(os.getenv("SURFACECOAT_VAN_MPG", "30"))
+        price = Decimal(os.getenv("SURFACECOAT_DIESEL_GBP_PER_LITRE", "1.80"))
+        if not mpg.is_finite() or not price.is_finite() or not 5 <= mpg <= 100 or not 0 < price <= 5:
+            raise ValueError("Invalid fuel settings")
+        source = "configured" if os.getenv("SURFACECOAT_VAN_MPG") and os.getenv("SURFACECOAT_DIESEL_GBP_PER_LITRE") else "planning_defaults"
+        return mpg, price, source
+    except (ArithmeticError, ValueError):
+        return Decimal("30"), Decimal("1.80"), "invalid_settings_fallback"
+
+
+def estimated_fuel_cost(miles: Decimal, mpg: Decimal, price: Decimal) -> Decimal:
+    return money(miles / mpg * Decimal("4.54609") * price)
 
 
 def visit_count(*, requires_washing: bool, customer_washed_already: bool, requires_coating: bool) -> int:
@@ -318,7 +336,10 @@ async def calculate_quotation(
     # Customer-approved volume discount applies exactly once to the complete
     # customer price, with no separate public travel charge or altered rate.
     original_total = total_payable
-    internal_cost_base = money(labour_cost + materials_cost + travel)
+    mpg, diesel_price, fuel_source = fuel_assumptions()
+    total_miles = miles_one_way * legs
+    fuel_cost = estimated_fuel_cost(total_miles, mpg, diesel_price)
+    internal_cost_base = money(labour_cost + materials_cost + fuel_cost)
     working_days = max(1, int(
         ((labour_hours / Decimal(crew_size)) / Decimal("8")).to_integral_value(
             rounding=ROUND_CEILING
@@ -454,10 +475,20 @@ async def calculate_quotation(
             "equipment_gbp": float(equipment_cost),
             "consumables_gbp": float(consumables_cost),
             "working_days": working_days,
-            "cost_inputs_provisional": material_plan is None or labour_basis.startswith("Provisional"),
+            "cost_inputs_provisional": True,  # fuel is an estimate, never an actual receipt
             "estimated_profit_gbp": float(contribution),
             "estimated_profit_margin_percent": float(margin_ratio * Decimal("100")),
-            "travel_gbp": float(travel),
+            "travel_gbp": float(fuel_cost),  # compatibility: direct travel expense, not customer charge
+            "fuel_gbp": float(fuel_cost),
+            "travel_charge_gbp": float(travel),
+            "travel_contribution_before_discount_gbp": float(money(travel - fuel_cost)),
+            "travel_miles": float(money(total_miles)),
+            "driving_hours": float(money(hours_one_way * legs)),
+            "fuel_mpg_uk": float(mpg),
+            "diesel_gbp_per_litre": float(diesel_price),
+            "fuel_assumption_source": fuel_source,
+            "travel_cost_basis": "estimated_fuel_only_v1",
+            "travel_cost_exclusions": "Driving labour, vehicle wear, insurance, parking and tolls not included in fuel-only contribution.",
         },
         "margin_ratio": float(margin_ratio),
         "min_margin_required": float(min_margin_pct),

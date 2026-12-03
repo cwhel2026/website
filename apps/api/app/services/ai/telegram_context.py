@@ -100,11 +100,13 @@ def direct_cost_report(context, question):
         lines = [f"Quotation {row['reference']} · {row['area_sqm']} m²",
                  f"Customer price: £{row['final_gbp']}"]
         for label, key in [("Materials","materials_gbp"), ("Labour","labour_gbp"),
-                           ("Travel","travel_gbp"), ("Equipment","equipment_gbp"),
+                           ("Estimated fuel" if row.get("travel_cost_basis") == "estimated_fuel_only_v1" else "Legacy travel allowance","travel_gbp"), ("Equipment","equipment_gbp"),
                            ("Consumables","consumables_gbp"), ("Marketing","marketing_gbp"),
                            ("Estimated total cost","estimated_total_cost_gbp"),
                            ("Estimated contribution","estimated_profit_gbp")]:
             lines.append(f"{label}: £{row[key]}" if row.get(key) is not None else f"{label}: unknown")
+        if row.get("travel_cost_basis") == "estimated_fuel_only_v1":
+            lines += [f"Travel charge before discount: £{row.get('travel_charge_gbp')}", "Fuel-only travel costing; driving labour and vehicle overheads excluded."]
         return "\n".join(lines) + "\nSaved pricing snapshot; not verified actual profit. Repair costs may be excluded.\nAI cost: £0.00"
     event = (context.get("selected_notification") or {}).get("pricing_event")
     if not event:
@@ -116,7 +118,10 @@ def direct_cost_report(context, question):
                  f"Customer price: £{event['total_gbp']}",
                  f"Included repair allowance: £{event['repair_allowance_gbp']}"]
         for key, value in (event.get("cost_breakdown") or {}).items():
-            lines.append(f"{key.removesuffix('_gbp').replace('_', ' ').capitalize()}: £{value}")
+            label = ("Estimated fuel" if event.get("travel_cost_basis") == "estimated_fuel_only_v1" else "Legacy travel allowance") if key == "travel_gbp" else key.removesuffix("_gbp").replace("_", " ").capitalize()
+            lines.append(f"{label}: £{value}")
+        if event.get("travel_cost_basis") == "estimated_fuel_only_v1":
+            lines += [f"Travel charge before discount: £{event.get('travel_charge_gbp')}", f"Fuel basis: {event.get('travel_miles')} miles · {event.get('fuel_mpg_uk')} UK MPG · £{event.get('diesel_gbp_per_litre')}/litre", "Driving labour and vehicle overheads excluded."]
         lines += [f"Estimated restoration cost: £{event.get('estimated_cost_gbp', 'unknown')}",
                   f"Estimated restoration contribution: £{event.get('estimated_profit_gbp', 'unknown')}"]
         if not event.get("cost_breakdown"):
