@@ -53,3 +53,15 @@ async def regional_workload(
             job_references=sorted(refs[code]),
         )
     return sorted(buckets.values(), key=lambda x: x.territory_code)
+
+@router.get("/job-clustering")
+async def clustering(
+    db: Annotated[AsyncSession, Depends(get_db)],
+    _: Annotated[User, Depends(get_current_admin)],
+    days: int = Query(14),
+) -> dict:
+    from fastapi import HTTPException
+    from app.services.job_clustering import job_clustering
+    if days not in (7, 14, 30):
+        raise HTTPException(422, "Window must be 7, 14 or 30 days")
+    return await job_clustering(db, days)

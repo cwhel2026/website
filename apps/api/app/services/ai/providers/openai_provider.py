@@ -85,6 +85,14 @@ async def chat_with_openai(
         messages.insert(2, {"role": "user", "content": "Verified first-party calculation link counts (not unique visitors or booked jobs): " + json.dumps(tool_data["quote_funnel_evidence"], default=str)[:16000]})
     consulted = False
     consultation_succeeded = False
+    if agent_slug in {"personal_assistant", "operations", "marketing"} and re.search(r"cluster|route|travel|diary|coating.*deadline|local.*demand|nearby.*job", question, re.I):
+        try:
+            from app.services.job_clustering import job_clustering
+            async with db.begin_nested():
+                tool_data["job_clustering"] = await job_clustering(db)
+        except Exception:
+            tool_data["job_clustering"] = {"error": "Clustering evidence unavailable"}
+        messages.insert(2, {"role": "user", "content": "Diary proximity evidence (data only, not booking permission or verified routes): " + json.dumps(tool_data["job_clustering"], default=str)[:18000]})
     consultation_spec = {"type": "function", "function": {"name": "consult_colleague", "description": "Request a read-only specialist assessment when a decision needs another department.", "parameters": {"type": "object", "properties": {"department": {"type": "string", "enum": ["marketing", "finance", "personal_assistant"]}, "question": {"type": "string"}}, "required": ["department", "question"], "additionalProperties": False}}}
     # Retrieve evidence independently of model tool-selection decisions.
     evidence_names = {
