@@ -56,7 +56,14 @@ async def run_customer_tool(db, name, args, agent_slug, context):
         return {"error": "Customer follow-up execution belongs to Alex or Olivia"}
     try:
         if name == "sales_followup_queue":
-            return await sales_queue(db)
+            from app.services.business_director import customer_sales_signal_queries
+            result = await sales_queue(db)
+            result["business_wide_review_counts"] = {
+                key: int(await db.scalar(query) or 0)
+                for key, query in customer_sales_signal_queries().items()
+            }
+            result["delivery_guidance"] = "Check Gmail Sent before retrying uncertain or missing email evidence. Never assume a request is a booking."
+            return result
         if name == "find_customer_requests":
             term = args.get("query", "").strip()
             if not 2 <= len(term) <= 200:
