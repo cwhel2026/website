@@ -19,6 +19,24 @@ from app.services.volume_discounts import DEFAULT_RATES, SERVICES, volume_discou
 from app.models.volume_discount_policy import VolumeDiscountPolicy
 
 
+PROGRESSIVE_RATES = {
+    "tarmac-driveway-restoration": ("12.50", "11", "10", "9", "8", "7", "6.50"),
+    "block-paving-cleaning-sealing": ("14", "12.50", "11.50", "10.50", "9.50", "8.50", "8"),
+}
+
+
+def progressive_works(area: Decimal, slug: str) -> Decimal:
+    remaining = area
+    total = Decimal("0")
+    for width, rate in zip((25, 25, 50, 100, 150, 150, None), PROGRESSIVE_RATES[slug], strict=True):
+        units = remaining if width is None else min(remaining, Decimal(width))
+        total += units * Decimal(rate)
+        remaining -= units
+        if remaining <= 0:
+            break
+    return money(total)
+
+
 def money(value: Decimal) -> Decimal:
     return value.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
@@ -209,6 +227,12 @@ async def calculate_quotation(
 
     surface_subtotal = money(total_area * base_rate * condition_mult * commercial_mult)
 
+    progressive = approved and data.service.slug in PROGRESSIVE_RATES
+    if progressive:
+        base_rate = Decimal(PROGRESSIVE_RATES[data.service.slug][0])
+        surface_subtotal = money(progressive_works(total_area, data.service.slug) * commercial_mult)
+        tier = "progressive-v1"
+
     washing_charge = Decimal("0")
     if not approved and data.requires_washing and not data.customer_washed_already:
         wash_rate = _rule_amount(rules, PricingRuleType.WASHING_SURCHARGE)
@@ -369,7 +393,7 @@ async def calculate_quotation(
     internal_cost_base = money(internal_cost_base + equipment_cost + consumables_cost)
     discount = volume_discount(
         total_area, original_total, service_slug=data.service.slug,
-        costs=internal_cost_base, rates=rates, enabled=discounts_enabled,
+        costs=internal_cost_base, rates=rates, enabled=discounts_enabled and not progressive,
         marketing_percent=marketing_percent,
         minimum_margin_percent=minimum_margin_percent,
         max_automatic_percent=max_automatic_percent,
@@ -379,6 +403,14 @@ async def calculate_quotation(
         total_inc_vat = total_payable
         if not vat_charged:
             subtotal_ex_vat = total_payable
+
+    if progressive:
+        # Compare with the first-band rate, keeping travel and rounding identical.
+        baseline_net = money(total_area * base_rate * commercial_mult + travel)
+        baseline = round_up_to_nearest_five(baseline_net + (money(baseline_net * data.vat_rate) if vat_charged else Decimal("0")))
+        saving = baseline - total_payable
+        discount.update(original_gbp=baseline, saving_gbp=saving,
+                        applied_percent=money(saving / baseline * 100) if baseline else Decimal("0"))
 
     if vat_charged:
         # The invoice, deposit and GoCardless workflows require net + VAT to
@@ -391,7 +423,7 @@ async def calculate_quotation(
     revenue_ex_vat = money(total_payable - vat_gbp)
     contribution = money(revenue_ex_vat - total_cost)
 
-    min_margin_pct = minimum_margin_percent if discount["tier_percent"] else (_rule_amount(rules, PricingRuleType.MIN_CONTRIBUTION_MARGIN) or Decimal("35"))
+    min_margin_pct = minimum_margin_percent if progressive or discount["tier_percent"] else (_rule_amount(rules, PricingRuleType.MIN_CONTRIBUTION_MARGIN) or Decimal("35"))
     if min_margin_pct > Decimal("1"):
         min_margin_pct = min_margin_pct / Decimal("100")
     margin_ratio = (
@@ -423,7 +455,7 @@ async def calculate_quotation(
             "final_gbp": float(discount["final_gbp"]),
             "below_target_margin": bool(not meets_margin),
             "marketing_percent": float(marketing_percent),
-            "policy_source": "owner_configured" if configured_discount_policy else "approved_defaults",
+            "policy_source": "progressive-v1" if progressive else ("owner_configured" if configured_discount_policy else "approved_defaults"),
         },
         "minimum_rule": (
             ("Approved restoration has no minimum job charge. " if approved else "Works subtotal is raised to the greater of the pricing-rule minimum and the territory minimum. ") +
@@ -439,7 +471,7 @@ async def calculate_quotation(
             {
                 "label": "Surface restoration",
                 "amount_gbp": float(surface_subtotal),
-                "detail": f"{total_area} sqm @ {base_rate} ({tier})",
+                "detail": f"{total_area} sqm, progressive bands" if progressive else f"{total_area} sqm @ {base_rate} ({tier})",
             },
             {"label": "Washing", "amount_gbp": float(washing_charge)},
             {"label": "Coating", "amount_gbp": float(coating_charge)},
