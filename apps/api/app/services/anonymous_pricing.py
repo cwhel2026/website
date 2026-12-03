@@ -22,6 +22,12 @@ def pricing_event(body, out, pricing):
             "sections": sections, "area_sqm": str(out.total_area_sqm),
             "total_gbp": str(out.total_gbp), "discount_percent": str(out.discount_percent),
             "cost_breakdown": {key: str(costs[key]) for key in ("materials_gbp", "labour_gbp", "travel_gbp", "equipment_gbp", "consumables_gbp", "marketing_gbp", "total_cost_gbp") if costs.get(key) is not None},
+            "travel_cost_basis": costs.get("travel_cost_basis"),
+            "travel_charge_gbp": costs.get("travel_charge_gbp"),
+            "travel_miles": costs.get("travel_miles"),
+            "fuel_mpg_uk": costs.get("fuel_mpg_uk"),
+            "diesel_gbp_per_litre": costs.get("diesel_gbp_per_litre"),
+            "fuel_assumption_source": costs.get("fuel_assumption_source"),
             "estimated_cost_gbp": costs.get("total_cost_gbp"),
             "estimated_profit_gbp": costs.get("estimated_profit_gbp"),
             "repair_allowance_gbp": str(out.repair_allowance_gbp)}
@@ -44,9 +50,12 @@ async def record_pricing_event(db, body, out, pricing):
     lines.extend([f"Estimated price: £{event['total_gbp']}",
                   f"Volume discount: {event['discount_percent']}%",
                   f"Provisional repairs: £{event['repair_allowance_gbp']}"])
-    for label, field in [("Estimated cost", "estimated_cost_gbp"), ("Estimated profit", "estimated_profit_gbp")]:
+    for label, field in [("Estimated cost", "estimated_cost_gbp"), ("Estimated contribution", "estimated_profit_gbp")]:
         if event[field] is not None:
             lines.append(f"{label}: £{event[field]}")
+    if event.get("travel_cost_basis") == "estimated_fuel_only_v1":
+        lines.append(f"Travel charge (before discount): £{event['travel_charge_gbp']} · Estimated fuel: £{event['cost_breakdown']['travel_gbp']}")
+        lines.append("Contribution excludes driving labour and vehicle overheads.")
     lines.append("Anonymous calculation only. No contact details or booking request.")
     await enqueue_notification(db, channel="telegram", category="anonymous_pricing",
         title="New website price calculation", body="\n".join(lines),
