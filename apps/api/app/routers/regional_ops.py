@@ -65,3 +65,18 @@ async def outcomes(
     if days not in (7, 30, 90):
         raise HTTPException(422, "Window must be 7, 30 or 90 days")
     return await regional_outcomes(db, days)
+
+
+@router.get("/employee-experience/{department}")
+async def experience(
+    department: str,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    _: Annotated[User, Depends(get_current_admin)],
+    days: int = Query(30),
+) -> dict:
+    from fastapi import HTTPException
+    from app.services.ai.employee_experience import employee_experience
+    try:
+        return await employee_experience(db, department, days)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
