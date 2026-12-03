@@ -53,3 +53,15 @@ async def regional_workload(
             job_references=sorted(refs[code]),
         )
     return sorted(buckets.values(), key=lambda x: x.territory_code)
+
+@router.get("/outcomes")
+async def outcomes(
+    db: Annotated[AsyncSession, Depends(get_db)],
+    _: Annotated[User, Depends(get_current_admin)],
+    days: int = Query(30),
+) -> dict:
+    from fastapi import HTTPException
+    from app.services.marketing.regional_outcomes import regional_outcomes
+    if days not in (7, 30, 90):
+        raise HTTPException(422, "Window must be 7, 30 or 90 days")
+    return await regional_outcomes(db, days)
