@@ -9,10 +9,10 @@ from app.services.business_director import director_signals, run_business_direct
 @pytest.mark.asyncio
 async def test_director_signals_use_database_counts():
     db = AsyncMock()
-    db.scalar.side_effect = [2, 0, 3, 4, 1]
+    db.scalar.side_effect = [2, 0, 3, 4, 1, 6, 7]
     signals = await director_signals(db)
-    assert signals == dict(zip(SIGNAL_ACTIONS, [2, 0, 3, 4, 1]))
-    assert db.scalar.await_count == 5
+    assert signals == dict(zip(SIGNAL_ACTIONS, [2, 0, 3, 4, 1, 6, 7]))
+    assert db.scalar.await_count == 7
 
 
 @pytest.mark.asyncio
