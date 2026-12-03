@@ -82,6 +82,7 @@ export const NAV_SECTIONS: NavSection[] = [
     items: [
       { href: "/dashboard/customers", label: "Customers" },
       { href: "/dashboard/quotations", label: "Quotations" },
+      { href: "/dashboard/customer-communications", label: "Customer communications" },
       { href: "/dashboard/commercial-leads", label: "Commercial leads" },
       { href: "/dashboard/flyers", label: "Flyers" },
     ],
