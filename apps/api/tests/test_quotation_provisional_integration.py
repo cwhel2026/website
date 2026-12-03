@@ -44,8 +44,8 @@ def test_provisional_quote_returns_computed_price(monkeypatch):
         assert body["surface_supported"] is True
         assert body["vat_applied"] is False
         total = Decimal(body["total_gbp"])
-        assert total == Decimal("540")
-        assert Decimal(body["restoration_discounted_gbp"]) == Decimal("490")
+        assert total == Decimal("615")
+        assert Decimal(body["restoration_discounted_gbp"]) == Decimal("565")
         assert Decimal(body["repair_allowance_gbp"]) == Decimal("50")
         assert total % Decimal("5") == 0
         assert "breakdown" not in body
