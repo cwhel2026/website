@@ -18,8 +18,15 @@ async def build_daily_marketing_plan(db: AsyncSession) -> dict[str, Any]:
     weekly = await build_weekly_marketing_plan(db)
     policy = await get_or_create_budget_policy(db)
     profitability = await marketing_profitability_snapshot(db, days=7)
+    try:
+        from app.services.marketing.optimisation import marketing_optimisation
+        async with db.begin_nested():
+            campaign_review = await marketing_optimisation(db)
+    except Exception:
+        campaign_review = {"ready": False, "reason": "Campaign evidence unavailable"}
     return {
         **weekly,
+        "campaign_optimisation": campaign_review,
         "horizon": "daily",
         "budget_policy": {
             "live_paid_spend_approved": policy.live_paid_spend_approved,
