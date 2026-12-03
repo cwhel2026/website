@@ -32,6 +32,7 @@ router = APIRouter(prefix="/telegram", tags=["telegram"])
 START_MESSAGE = (
     "🟡 SurfaceCoat | COMMAND CENTRE\n"
     "Private owner assistant\n\n"
+    "📊 /briefing — business overview\n"
     "📅 /today — today’s jobs\n"
     "🗓 /diary — upcoming appointments\n"
     "📋 /quotes — quotation overview\n"
@@ -399,7 +400,7 @@ async def telegram_webhook(
                 replies.append(await employee_reply(db, chat_id, slug, discussion, request_id=update.update_id))
         outbound_text = "\n\n".join(reply[:1900] for reply in replies)[:4096] if len(replies) > 1 else replies[0][:4096]
         reply_meta = {"employees": list(employees)}
-    elif text in {"/start", "/help"} or text.startswith("/start "):
+    elif text in {"/start", "/help", "/menu"} or text.startswith("/start "):
         outbound_text = START_MESSAGE
         reply_meta = {}
     else:
@@ -417,7 +418,9 @@ async def telegram_webhook(
             async def calendar_report(db):
                 result = await posting_calendar(db)
                 return {"Forecast": [f"{d['date']}: {d['count']} groups" for d in result["days"]], "Today": [f"{g['name']} | {g['earliest']} | {g['url']}" for g in result["days"][0]["groups"][:10]], "Note": result["note"]}
+            from app.services.telegram.command_centre import owner_briefing, readable_report
             commands = {
+                "/briefing": ("BUSINESS BRIEFING", owner_briefing),
                 "/facebook_calendar": ("FACEBOOK POSTING CALENDAR", calendar_report),
                 "/scan_facebook": ("FACEBOOK DISCOVERY RESULTS", facebook_scan_now),
                 "/test_facebook": ("FACEBOOK NETWORK DIAGNOSTIC", facebook_diagnostic),
@@ -434,7 +437,7 @@ async def telegram_webhook(
             if command:
                 heading, handler = command
                 data = await handler(db)
-                reply = format_business_report(heading, data)
+                reply = readable_report(heading, data)
                 reply_meta = {"database_report": True}
             else:
                 finance_reply = await answer_finance_question(db, text)
@@ -463,6 +466,9 @@ async def telegram_webhook(
     if not reply_meta.get("owner_action") and not reply_meta.get("database_report"):
         outbound_text = format_owner_reply(outbound_text)
     markup = report_review_markup(text.lower(), cfg.public_origin)
+    if text.lower() in {"/start", "/help", "/menu"} or text.startswith("/start "):
+        from app.services.telegram.command_centre import command_keyboard
+        markup = command_keyboard()
     telegram_message_id = await _safe_send(chat_id, outbound_text, markup)
     if telegram_message_id is None:
         await enqueue_notification(
