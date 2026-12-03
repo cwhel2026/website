@@ -3,7 +3,7 @@ import json
 from datetime import UTC, datetime
 from uuid import UUID, NAMESPACE_URL, uuid5
 
-from sqlalchemy import select, or_, func
+from sqlalchemy import select, or_, func, case
 
 from app.config import get_settings
 from app.models.agents import AgentProfile
@@ -18,16 +18,33 @@ NAMES = {"find_customer_requests", "customer_request_details", "sales_followup_q
          "update_customer_followup", "draft_customer_reply", "job_cost_review"}
 
 
+def sales_priority(due_at, intention, now):
+    if due_at is not None and due_at <= now:
+        return "overdue"
+    if intention in {"ready_to_book", "flexible_booking"}:
+        return "booking_interest"
+    if intention == "callback_requested":
+        return "callback"
+    return "standard"
+
+
 async def sales_queue(db, limit=30):
+    now = datetime.now(UTC)
+    rank = case(
+        (OwnerFollowUp.due_at <= now, 0),
+        (Enquiry.intention.in_(("ready_to_book", "flexible_booking")), 1),
+        (Enquiry.intention == "callback_requested", 2),
+        else_=3,
+    )
     rows = (await db.execute(select(OwnerFollowUp, Enquiry, Customer, Quotation)
         .join(Enquiry, Enquiry.id == OwnerFollowUp.enquiry_id)
         .join(Customer, Customer.id == Enquiry.customer_id)
         .outerjoin(Quotation, Quotation.id == OwnerFollowUp.quotation_id)
         .where(OwnerFollowUp.status == "open", Enquiry.is_test.is_(False), Customer.is_test.is_(False))
-        .order_by(OwnerFollowUp.due_at.asc().nulls_last(), OwnerFollowUp.created_at).limit(limit))).all()
+        .order_by(rank, OwnerFollowUp.due_at.asc().nulls_last(), OwnerFollowUp.created_at).limit(limit))).all()
     return {"followups": [{"id": str(t.id), "reference": q.reference if q else None,
         "customer_name": c.full_name, "phone": c.phone, "title": t.title,
-        "intention": e.intention, "due_at": t.due_at.isoformat() if t.due_at else None,
+        "intention": e.intention, "priority": sales_priority(t.due_at, e.intention, now), "due_at": t.due_at.isoformat() if t.due_at else None,
         "email_status": e.email_delivery, "estimated_total_gbp": str(q.total_inc_vat_gbp) if q else None,
         "href": "/dashboard/customers"} for t, e, c, q in rows], "limit": limit}
 
