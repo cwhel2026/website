@@ -7,6 +7,14 @@ test("homepage hero and quote CTA", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Bring your driveway back to life." })).toBeVisible();
   await expect(page.getByRole("link", { name: "Get my instant estimate" }).first()).toBeVisible();
+  const comparison = page.getByTestId("hero-comparison").getByRole("slider");
+  await expect(comparison).toBeVisible();
+  const imageBox = await comparison.boundingBox();
+  expect(imageBox).not.toBeNull();
+  expect(imageBox!.y + imageBox!.height).toBeLessThan(page.viewportSize()!.height);
+  await comparison.focus();
+  await comparison.press("ArrowRight");
+  await expect(comparison).toHaveAttribute("aria-valuenow", "55");
   const box = await page.getByRole("link", { name: "Get my instant estimate" }).first().boundingBox();
   const viewport = page.viewportSize();
   expect(box).not.toBeNull();
