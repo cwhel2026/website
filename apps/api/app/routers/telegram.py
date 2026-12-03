@@ -459,6 +459,9 @@ async def telegram_webhook(
             )
             reply_meta = {"error": "assistant_unavailable"}
 
+    from app.services.telegram.formatting import format_owner_reply
+    if not reply_meta.get("owner_action") and not reply_meta.get("database_report"):
+        outbound_text = format_owner_reply(outbound_text)
     markup = report_review_markup(text.lower(), cfg.public_origin)
     telegram_message_id = await _safe_send(chat_id, outbound_text, markup)
     if telegram_message_id is None:
