@@ -37,6 +37,21 @@ def progressive_works(area: Decimal, slug: str) -> Decimal:
     return money(total)
 
 
+EXTRA_DISCOUNTS = ((50, 5), (100, 10), (200, 15), (350, 20), (500, 25), (1000, 30))
+
+
+def hybrid_works(area: Decimal, slug: str) -> Decimal:
+    """Apply whole-job discounts with a monotonic floor at each threshold."""
+    rate = Decimal("0")
+    floor = Decimal("0")
+    for threshold, percent in EXTRA_DISCOUNTS:
+        if area < threshold:
+            break
+        floor = max(floor, progressive_works(Decimal(threshold), slug) * (1 - rate / 100))
+        rate = Decimal(percent)
+    return money(max(floor, progressive_works(area, slug) * (1 - rate / 100)))
+
+
 def money(value: Decimal) -> Decimal:
     return value.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
@@ -230,8 +245,8 @@ async def calculate_quotation(
     progressive = approved and data.service.slug in PROGRESSIVE_RATES
     if progressive:
         base_rate = Decimal(PROGRESSIVE_RATES[data.service.slug][0])
-        surface_subtotal = money(progressive_works(total_area, data.service.slug) * commercial_mult)
-        tier = "progressive-v1"
+        surface_subtotal = money(hybrid_works(total_area, data.service.slug) * commercial_mult)
+        tier = "hybrid-v2"
 
     washing_charge = Decimal("0")
     if not approved and data.requires_washing and not data.customer_washed_already:
@@ -352,6 +367,12 @@ async def calculate_quotation(
                 specs = [MaterialSpec(row.component, row.unit, row.coverage_sqm_per_unit,
                                       row.pack_size, row.pack_price_gbp, row.coats,
                                       row.waste_percent) for row in rows]
+    owner_default_material = False
+    if approved and specs is None and data.service.slug == "tarmac-driveway-restoration":
+        from app.services.restoration_materials import marlcoating_default
+
+        specs = [marlcoating_default()]
+        owner_default_material = True
     if approved and specs is not None:
         material_plan = estimate_materials(data.service.slug, total_area, specs)
         materials_cost = Decimal(material_plan['consumed_cost_gbp'])
@@ -455,7 +476,7 @@ async def calculate_quotation(
             "final_gbp": float(discount["final_gbp"]),
             "below_target_margin": bool(not meets_margin),
             "marketing_percent": float(marketing_percent),
-            "policy_source": "progressive-v1" if progressive else ("owner_configured" if configured_discount_policy else "approved_defaults"),
+            "policy_source": "hybrid-v2" if progressive else ("owner_configured" if configured_discount_policy else "approved_defaults"),
         },
         "minimum_rule": (
             ("Approved restoration has no minimum job charge. " if approved else "Works subtotal is raised to the greater of the pricing-rule minimum and the territory minimum. ") +
@@ -499,7 +520,7 @@ async def calculate_quotation(
             "crew_size": crew_size,
             "materials_gbp": float(materials_cost),
             "materials_per_sqm": float(materials_per_sqm),
-            "materials_basis": "Configured product consumption" if material_plan is not None else ("Provisional retail cost allowance" if approved else "Legacy estimate"),
+            "materials_basis": "Owner-confirmed Marlcoating coverage (coating only)" if owner_default_material else "Configured product consumption" if material_plan is not None else ("Provisional retail cost allowance" if approved else "Legacy estimate"),
             "material_plan": material_plan,
             "contribution_gbp": float(contribution),
             "total_cost_gbp": float(total_cost),
