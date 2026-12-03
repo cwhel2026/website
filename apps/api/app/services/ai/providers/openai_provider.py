@@ -93,6 +93,14 @@ async def chat_with_openai(
         messages.insert(2, {"role": "user", "content": "Verified first-party calculation link counts (not unique visitors or booked jobs): " + json.dumps(tool_data["quote_funnel_evidence"], default=str)[:16000]})
     consulted = False
     consultation_succeeded = False
+    if agent_slug == "finance" and re.search(r"actual|profit|margin|completed.*job|cost.*variance|pricing", question, re.I):
+        try:
+            from app.services.finance.job_actuals import completed_job_actuals
+            async with db.begin_nested():
+                tool_data["completed_job_actuals"] = await completed_job_actuals(db)
+        except Exception:
+            tool_data["completed_job_actuals"] = {"error": "Job actuals unavailable"}
+        messages.insert(2, {"role": "user", "content": "Partial recorded job actuals (not realised profit or pricing approval): " + json.dumps(tool_data["completed_job_actuals"], default=str)[:18000]})
     consultation_spec = {"type": "function", "function": {"name": "consult_colleague", "description": "Request a read-only specialist assessment when a decision needs another department.", "parameters": {"type": "object", "properties": {"department": {"type": "string", "enum": ["marketing", "finance", "personal_assistant"]}, "question": {"type": "string"}}, "required": ["department", "question"], "additionalProperties": False}}}
     # Retrieve evidence independently of model tool-selection decisions.
     evidence_names = {
