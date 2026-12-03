@@ -328,6 +328,12 @@ async def calculate_quotation(
                 specs = [MaterialSpec(row.component, row.unit, row.coverage_sqm_per_unit,
                                       row.pack_size, row.pack_price_gbp, row.coats,
                                       row.waste_percent) for row in rows]
+    owner_default_material = False
+    if approved and specs is None and data.service.slug == "tarmac-driveway-restoration":
+        from app.services.restoration_materials import marlcoating_default
+
+        specs = [marlcoating_default()]
+        owner_default_material = True
     if approved and specs is not None:
         material_plan = estimate_materials(data.service.slug, total_area, specs)
         materials_cost = Decimal(material_plan['consumed_cost_gbp'])
@@ -467,7 +473,7 @@ async def calculate_quotation(
             "crew_size": crew_size,
             "materials_gbp": float(materials_cost),
             "materials_per_sqm": float(materials_per_sqm),
-            "materials_basis": "Configured product consumption" if material_plan is not None else ("Provisional retail cost allowance" if approved else "Legacy estimate"),
+            "materials_basis": "Owner-confirmed Marlcoating coverage (coating only)" if owner_default_material else "Configured product consumption" if material_plan is not None else ("Provisional retail cost allowance" if approved else "Legacy estimate"),
             "material_plan": material_plan,
             "contribution_gbp": float(contribution),
             "total_cost_gbp": float(total_cost),
