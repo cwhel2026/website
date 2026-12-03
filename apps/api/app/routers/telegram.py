@@ -417,7 +417,9 @@ async def telegram_webhook(
             async def calendar_report(db):
                 result = await posting_calendar(db)
                 return {"Forecast": [f"{d['date']}: {d['count']} groups" for d in result["days"]], "Today": [f"{g['name']} | {g['earliest']} | {g['url']}" for g in result["days"][0]["groups"][:10]], "Note": result["note"]}
+            from app.services.job_clustering import job_clustering
             commands = {
+                "/clusters": ("JOB CLUSTERING & COATING REVIEW", job_clustering),
                 "/facebook_calendar": ("FACEBOOK POSTING CALENDAR", calendar_report),
                 "/scan_facebook": ("FACEBOOK DISCOVERY RESULTS", facebook_scan_now),
                 "/test_facebook": ("FACEBOOK NETWORK DIAGNOSTIC", facebook_diagnostic),
