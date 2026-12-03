@@ -7,18 +7,14 @@ async function openTarmacQuote(page: Page, condition: "good" | "minor") {
   if (await essential.isVisible().catch(() => false)) await essential.click();
   await page.getByLabel("Postcode").fill("L39 2YG");
   await page.getByLabel("Town (optional)").fill("Ormskirk");
-  await page.getByRole("button", { name: "Check coverage" }).click();
-  await page.getByRole("button", { name: "Continue" }).click();
-  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
   await page.getByPlaceholder("Length (m)").first().fill("10");
   await page.getByPlaceholder("Width (m)").first().fill("4");
-  await page.getByRole("button", { name: "Continue" }).click();
   if (condition === "minor") {
     await page.getByRole("radio", { name: /Minor damage/ }).check();
   }
-  await page.getByRole("button", { name: "Continue" }).click();
-  await page.getByRole("button", { name: "Continue" }).click();
-  await expect(page.getByText("Your SurfaceCoat quotation", { exact: true })).toBeVisible({ timeout: 30_000 });
+  await page.getByRole("button", { name: "Calculate my estimate", exact: true }).click();
+  await expect(page.getByText("Your SurfaceCoat estimate", { exact: true })).toBeVisible({ timeout: 30_000 });
   await page.getByText("View price breakdown", { exact: true }).click();
   await expect(page.getByText("Original restoration price")).toBeVisible();
   await expect(page.getByText("Discounted restoration price")).toBeVisible();
@@ -29,8 +25,8 @@ async function openTarmacQuote(page: Page, condition: "good" | "minor") {
 test("undamaged tarmac retains the existing booking request journey without photo friction", async ({ page }) => {
   await openTarmacQuote(page, "good");
   await expect(page.getByText("Included repair allowance")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Happy with my price" })).toBeVisible();
-  await page.getByRole("button", { name: "Happy with my price" }).click();
+  await expect(page.getByRole("button", { name: "Request my booking" })).toBeVisible();
+  await page.getByRole("button", { name: "Request my booking" }).click();
   await page.getByLabel("Your name").fill("Good Driveway Test");
   await page.getByLabel("Email").fill("good.driveway@example.co.uk");
   await page.getByLabel("Telephone").fill("07123456789");
@@ -48,7 +44,7 @@ test("minor tarmac damage receives separate provisional repair estimate and huma
   await openTarmacQuote(page, "minor");
   await expect(page.getByText("Included repair allowance", { exact: true })).toBeVisible();
   await expect(page.getByText(/Your quotation includes a repair allowance/)).toBeVisible();
-  await expect(page.getByRole("button", { name: "Happy with my price" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Request my booking" })).toHaveCount(0);
   await page.getByRole("button", { name: "Confirm my repair costs" }).click();
   await page.getByLabel("Your name").fill("Repair Review Test");
   await page.getByLabel("Email").fill("repair.review@example.co.uk");
