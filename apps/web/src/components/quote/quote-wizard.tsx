@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
+import { MEDIA } from "@/lib/media-assets";
 import { useSearchParams } from "next/navigation";
 import { ApiError } from "@/lib/api";
 import { apiGet, apiPost } from "@/lib/api";
@@ -377,27 +379,22 @@ export function QuoteWizard() {
     await calculateProvisional();
   }
 
-  useEffect(() => { if (saved) window.scrollTo({ top: 0, behavior: "instant" }); }, [saved]);
+  useEffect(() => { window.scrollTo({ top: 0, behavior: "instant" }); }, [step, saved]);
   if (measuringVisit) return <MeasuringVisitForm state={state} onBack={() => setMeasuringVisit(false)} />;
   return (
-    <div className="quote-journey bg-brand-paper pb-16">
-      <div className="site-container py-8 md:py-14">
-        {!saved && <><p className="section-eyebrow">Instant quotation</p>
-        <h1 className="mt-2 font-display text-3xl font-medium text-brand-ink md:text-4xl">Your instant estimate</h1>
-        <p className="mt-3 max-w-xl text-sm leading-relaxed text-brand-ink/70">
-          Get an instant provisional price. If repairs are needed, we'll confirm the final price with you before booking.
-        </p>
+    <div className="quote-journey bg-brand-paper pb-8">
+      <div className="site-container max-w-2xl py-4 md:py-8">
+        {!saved && <><h1 className="font-display text-2xl font-medium text-brand-ink md:text-3xl">Your instant estimate</h1>
+        <p className="mt-1 text-xs text-brand-ink/70">Free estimate · No obligation</p>
 
-        <div className="mt-6" aria-label="Progress">
+        <div className="mt-4" aria-label="Progress">
           <div className="flex items-baseline justify-between gap-3 text-xs">
             <p className="font-semibold uppercase tracking-[0.16em] text-brand-ink">
               {step + 1} of {STEPS.length}
             </p>
             <p className="font-semibold text-brand-ink">{STEPS[step]}</p>
           </div>
-          <div className="mt-2 h-1 bg-brand-line" aria-hidden>
-            <div className="h-full bg-brand-gold" style={{ width: `${((step + 1) / STEPS.length) * 100}%` }} />
-          </div>
+          <div className="mt-2 grid grid-cols-4 gap-1.5" aria-hidden>{STEPS.map((label,i)=><span key={label} className={`h-1.5 rounded-full ${i<=step ? "bg-brand-gold" : "bg-brand-line"}`}/>)}</div>
           <ol className="mt-3 hidden grid-cols-4 gap-2 sm:grid">
             {STEPS.map((label, i) => (
               <li
@@ -413,15 +410,15 @@ export function QuoteWizard() {
         </div>
 
         </>}
-        <div className="mx-auto mt-6 max-w-3xl rounded-2xl border border-brand-line bg-white p-5 shadow-sm md:p-10">
+        <div className="mx-auto mt-4 max-w-2xl rounded-2xl border border-brand-line bg-white p-4 shadow-sm md:p-7">
           {step === 0 && (
-            <><StepSurface state={state} patch={patch} /><div className="mt-8 border-t border-brand-line pt-6"><StepLocation state={state} patch={patch} loading={loading} error={error} onCheck={checkCoverage} /></div></>
+            <><StepSurface state={state} patch={patch} /><div className="mt-4 border-t border-brand-line pt-4"><StepLocation state={state} patch={patch} loading={loading} /></div></>
           )}
           {step === 1 && (
             <><StepMeasurements state={state} patch={patch} totalSqm={totalSqm} />
-            <div className="mt-5 rounded-lg bg-brand-paper p-4"><p className="font-semibold">Need help measuring?</p><button type="button" className="btn-secondary mt-3 w-full" onClick={() => setMeasuringVisit(true)}>Request a measuring visit</button></div>
+            <div className="mt-3"><button type="button" className="text-sm font-semibold underline underline-offset-4" onClick={() => setMeasuringVisit(true)}>Need help? Request a measuring visit</button></div>
             <div className="mt-8 border-t border-brand-line pt-6"><StepCondition state={state} patch={patch} /></div>
-            <div className="mt-6 rounded-lg bg-brand-paper p-4"><StepPrep state={state} patch={patch} /></div>
+            <div className="mt-4 rounded-xl bg-brand-paper p-3"><StepPrep state={state} patch={patch} /></div>
             {state.covered === false && <p className="mt-4 text-sm text-amber-800">Your postcode is outside our current coverage. Our team may need to review your request.</p>}
             {error && <p role="alert" className="mt-4 text-sm text-red-700">{error}</p>}</>
           )}
@@ -446,22 +443,22 @@ export function QuoteWizard() {
             />
           )}
 
-          <div className="mt-10 flex flex-wrap justify-between gap-3 border-t border-stone-line pt-6">
+          <div className="mt-5 flex items-center gap-3 border-t border-stone-line pt-4">
             {saved ? (
               <Link href="/" className="btn-secondary">
                 Return to homepage
               </Link>
-            ) : (
+            ) : step > 0 ? (
               <button type="button" onClick={back} disabled={step === 0 || loading || submitting} className="btn-secondary disabled:opacity-40">
                 Back
               </button>
-            )}
+            ) : null}
             {step < 3 && !(step === 2 && provisional) && !saved && (
               <button
                 type="button"
                 onClick={() => void next()}
                 disabled={loading || (step === 0 && (!state.postcode.trim() || !surfaceService(state.surface_type)))}
-                className="btn-primary"
+                className="btn-primary flex-1 rounded-xl"
               >
                 {loading ? "Please wait…" : step === 1 || step === 2 ? "Calculate my estimate" : "Continue"}
               </button>
@@ -473,66 +470,32 @@ export function QuoteWizard() {
   );
 }
 
-function StepLocation({
-  state,
-  patch,
-  loading,
-  error,
-  onCheck,
-}: {
-  state: QuoteState;
-  patch: (p: Partial<QuoteState>) => void;
-  loading: boolean;
-  error: string | null;
-  onCheck: () => void;
-}) {
-  return (
-    <div>
-      <h2 className="font-display text-xl font-semibold">Where is the property?</h2>
-      <p className="mt-2 text-sm text-asphalt/70">Enter the property postcode so we can check we cover the area.</p>
-      <label className="mt-6 block text-sm font-medium">
-        Postcode
-        <input
-          value={state.postcode}
-          onChange={(e) => patch({ postcode: e.target.value.toUpperCase(), covered: null, territoryName: "" })}
-          className="mt-1 w-full rounded-md border border-stone-line px-4 py-3"
-          autoComplete="postal-code"
-          required
-        />
-      </label>
-      <label className="mt-4 block text-sm font-medium">
-        Town (optional)
-        <input
-          value={state.town}
-          onChange={(e) => patch({ town: e.target.value })}
-          className="mt-1 w-full rounded-md border border-stone-line px-4 py-3"
-        />
-      </label>
-      <button type="button" className="btn-secondary mt-4" onClick={onCheck} disabled={loading || !state.postcode.trim()}>
-        {loading ? "Checking…" : "Check coverage"}
-      </button>
-      {state.covered === true && (
-        <p className="mt-3 text-sm text-restore-dark">Covered — {state.territoryName}</p>
-      )}
-      {error && <p className="mt-3 text-sm text-amber-800">{error}</p>}
-    </div>
-  );
+function StepLocation({state, patch, loading}: {state: QuoteState; patch: (p: Partial<QuoteState>) => void; loading: boolean}) {
+  return <div>
+    <label className="block text-sm font-semibold">Postcode
+      <input value={state.postcode} disabled={loading} onChange={e=>patch({postcode:e.target.value.toUpperCase(),town:"",covered:null,territoryName:""})} placeholder="e.g. PR2 8EL" autoComplete="postal-code" required className="mt-1 w-full rounded-xl border border-stone-line px-4 py-3 text-base"/>
+    </label>
+    <p className="mt-2 text-xs text-brand-ink/65">We check your coverage automatically when you continue.</p>
+  </div>;
 }
 
 function StepSurface({state, patch}: {state: QuoteState; patch: (p: Partial<QuoteState>) => void}) {
+  const images = [MEDIA.services["tarmac-restoration"], MEDIA.services["block-paving"], MEDIA.services["imprinted-concrete"]];
   return <div>
-    <h2 className="font-display text-xl font-semibold">Choose your surface</h2>
-    <div className="mt-6 grid gap-3 sm:grid-cols-2">
-      {SURFACE_TYPES.map(s => <button key={s.value} type="button" aria-pressed={state.surface_type === s.value}
+    <h2 className="font-display text-xl font-semibold">What would you like to restore?</h2>
+    <div className="mt-3 grid gap-2">
+      {SURFACE_TYPES.slice(0,3).map((s,i) => <button key={s.value} type="button" aria-pressed={state.surface_type === s.value}
         onClick={() => patch({surface_type:s.value, service_slug: surfaceService(s.value), surface_condition:"good", visible_damage:"", requires_washing:true, customer_washed_already:false})}
-        className={`min-h-16 rounded-xl border p-4 text-left transition ${state.surface_type === s.value ? "border-brand-ink bg-brand-paper" : "border-brand-line"}`}>
-        <span className="font-semibold">{s.label}</span><span className="mt-1 block text-xs text-asphalt/65">{s.hint}</span>
+        className={`flex min-h-[76px] items-center gap-3 rounded-xl border p-2 text-left transition ${state.surface_type === s.value ? "border-brand-gold bg-brand-paper ring-1 ring-brand-gold" : "border-brand-line"}`}>
+        <span className="relative h-16 w-20 shrink-0 overflow-hidden rounded-lg"><Image src={images[i].srcWebp} alt="" fill sizes="80px" className="object-cover"/></span>
+        <span className="min-w-0 flex-1"><span className="block text-sm font-semibold">{s.label}</span><span className="mt-0.5 block text-xs text-brand-ink/70">{["Restore the deep black finish","Clean, re-sand and seal","Refresh colour and protection"][i]}</span></span>
+        <span aria-hidden className={`mr-1 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-xs ${state.surface_type === s.value ? "border-brand-gold bg-brand-gold text-brand-ink" : "border-brand-line"}`}>{state.surface_type === s.value ? "✓" : ""}</span>
       </button>)}
     </div>
-    {state.surface_type === "imprinted_concrete" && <fieldset className="mt-6 space-y-3"><legend className="font-semibold">Choose your finish</legend>
-      { [["imprinted-concrete-restoration","Clear resealing"],["imprinted-concrete-colour-restoration","Colour restoration and resealing"]].map(([slug,label]) => <label key={slug} className="flex gap-3"><input type="radio" name="finish" checked={state.service_slug===slug} onChange={()=>patch({service_slug:slug})}/>{label}</label>)}
+    <p className="mt-3 text-xs">Plain concrete or not sure? <Link href="/contact" className="font-semibold underline">Ask our team</Link>.</p>
+    {state.surface_type === "imprinted_concrete" && <fieldset className="mt-4 space-y-2"><legend className="text-sm font-semibold">Choose your finish</legend>
+      { [["imprinted-concrete-restoration","Clear resealing"],["imprinted-concrete-colour-restoration","Colour restoration and resealing"]].map(([slug,label]) => <label key={slug} className="flex gap-3 text-sm"><input type="radio" name="finish" checked={state.service_slug===slug} onChange={()=>patch({service_slug:slug})}/>{label}</label>)}
     </fieldset>}
-    {["other","concrete"].includes(state.surface_type) ? <p className="mt-4 text-sm">Please <Link href="/contact" className="underline">contact us for an assessment</Link>. An instant price is not available for this surface.</p> : <p className="mt-4 text-sm">Professional preparation and restoration are included. Continuing does not confirm a booking.</p>}
   </div>;
 }
 
@@ -548,6 +511,8 @@ function StepMeasurements({
   function updateSection(i: number, field: keyof Section, value: string) {
     const sections = [...state.sections];
     sections[i] = { ...sections[i], [field]: value };
+    if (field === "area_sqm" && value) { sections[i].length_m = ""; sections[i].width_m = ""; }
+    if ((field === "length_m" || field === "width_m") && value) sections[i].area_sqm = "";
     patch({ sections });
   }
 
@@ -558,23 +523,17 @@ function StepMeasurements({
         Add rectangular sections or enter total m². Area entered:{" "}
         <strong>{totalSqm > 0 ? `${totalSqm.toFixed(1)} m²` : "—"}</strong>
       </p>
-      <div className="mt-4 rounded-lg border border-stone-line bg-stone-wash p-4 text-sm text-asphalt/75">
-        <p className="font-semibold text-asphalt">Measurement guide</p>
-        <p className="mt-1">
-          Measure in metres along the longest edges. For L-shaped drives, split into separate rectangles.
-          Final pricing may be adjusted after on-site verification.
-        </p>
-        <div className="mt-3 max-w-xs rounded border border-dashed border-asphalt/30 bg-white px-4 py-6 text-center text-xs text-asphalt/60">
-          Length (m) × width (m) = area (m²)
-        </div>
+      <div className="mt-3 flex items-center gap-4 rounded-xl bg-brand-paper p-3">
+        <svg viewBox="0 0 160 100" className="w-32 shrink-0" role="img" aria-label="Rectangular driveway measurement diagram"><rect x="25" y="8" width="125" height="65" rx="4" fill="#454743"/><path d="M25 83H150 M25 79V87 M150 79V87 M15 8V73 M11 8H19 M11 73H19" stroke="#B28B36" strokeWidth="2"/><text x="88" y="96" textAnchor="middle" fontSize="10" fill="currentColor">Length</text><text x="8" y="40" transform="rotate(-90 8 40)" textAnchor="middle" fontSize="10" fill="currentColor">Width</text></svg>
+        <p className="text-xs leading-relaxed">Measure in metres. Split irregular drives into rectangles, or enter the total area directly.</p>
       </div>
       {state.sections.map((section, i) => (
-        <div key={i} className="mt-4 grid gap-2 rounded-lg border border-stone-line p-4 md:grid-cols-4">
+        <div key={i} className="mt-3 grid grid-cols-2 gap-2 rounded-xl border border-stone-line p-3">
           <input
             aria-label="Section name"
             value={section.label}
             onChange={(e) => updateSection(i, "label", e.target.value)}
-            className="rounded border px-3 py-2 md:col-span-2"
+            className="col-span-2 min-w-0 rounded-lg border border-brand-line px-3 py-2 text-sm"
           />
           <input
             aria-label="Length in metres"
@@ -582,7 +541,7 @@ function StepMeasurements({
             inputMode="decimal"
             value={section.length_m}
             onChange={(e) => updateSection(i, "length_m", e.target.value)}
-            className="rounded border px-3 py-2"
+            className="min-w-0 rounded-lg border border-brand-line px-3 py-3 text-base"
           />
           <input
             aria-label="Width in metres"
@@ -590,7 +549,7 @@ function StepMeasurements({
             inputMode="decimal"
             value={section.width_m}
             onChange={(e) => updateSection(i, "width_m", e.target.value)}
-            className="rounded border px-3 py-2"
+            className="min-w-0 rounded-lg border border-brand-line px-3 py-3 text-base"
           />
           <input
             aria-label="Area in square metres"
@@ -598,7 +557,7 @@ function StepMeasurements({
             inputMode="decimal"
             value={section.area_sqm}
             onChange={(e) => updateSection(i, "area_sqm", e.target.value)}
-            className="rounded border px-3 py-2 md:col-span-4"
+            className="col-span-2 min-w-0 rounded-lg border border-brand-line px-3 py-3 text-base"
           />
         </div>
       ))}
@@ -629,15 +588,15 @@ function StepCondition({
     <div>
       <h2 className="font-display text-xl font-semibold">Surface condition</h2>
       <ConditionRadios state={state} patch={patch} />
-      <label className="mt-6 block text-sm">
+      <details className="mt-3 text-sm"><summary className="cursor-pointer font-medium">Add condition notes (optional)</summary><label className="mt-2 block text-sm">
         {state.surface_type === "block_paving" ? "Notes on weeds, loose blocks or missing sand (optional)" : state.surface_type === "imprinted_concrete" ? "Notes on fading, peeling sealer or cracks (optional)" : "Notes on cracks, oil or moss (optional)"}
         <textarea
           value={state.visible_damage}
           onChange={(e) => patch({ visible_damage: e.target.value })}
-          rows={3}
+          rows={2}
           className="mt-1 w-full rounded-md border border-stone-line px-3 py-2"
         />
-      </label>
+      </label></details>
     </div>
   );
 }
@@ -652,7 +611,7 @@ function ConditionRadios({
   return (
     <div className="mt-4 space-y-2">
       {CONDITIONS.map((c, index) => (
-        <label key={c.value} className={`flex cursor-pointer items-center gap-3 rounded-lg border px-4 py-4 ${state.surface_condition === c.value ? "border-brand-ink bg-brand-paper" : "border-stone-line"}`}>
+        <label key={c.value} className={`flex cursor-pointer items-center gap-3 rounded-xl border px-3 py-3 text-sm ${state.surface_condition === c.value ? "border-brand-gold bg-brand-paper ring-1 ring-brand-gold" : "border-stone-line"}`}>
           <input
             type="radio"
             name="condition"
@@ -745,7 +704,8 @@ function QuoteResultCard({
     <div className="mx-auto max-w-md space-y-4 text-brand-ink">
       <div className="rounded-xl bg-brand-ink p-6 text-center text-white">
         <p className="text-sm font-semibold tracking-wide text-brand-gold">Your SurfaceCoat estimate</p>
-        <p className="mt-2 font-display text-4xl font-semibold">{money(result.total_gbp)}</p>
+        <p className="mt-2 font-display text-5xl font-semibold">{money(result.total_gbp)}</p>
+        {result.total_area_sqm != null && <p className="mt-1 text-sm text-white/80">{Number(result.total_area_sqm).toFixed(1)} m² surface area</p>}
         {result.vat_applied && <p className="text-xs">Including VAT</p>}
         {Number(result.discount_percent ?? 0) > 0 && <p className="mt-2 text-sm font-semibold text-brand-gold">{Number(result.discount_percent)}% volume discount · You save {money(result.discount_saving_gbp)}</p>}
         {!repairs && <p className="mt-2 text-sm">Restoration estimate based on your supplied measurements.</p>}
@@ -874,7 +834,7 @@ function StepContact({
             autoComplete="name"
             value={state.full_name}
             onChange={(e) => patch({ full_name: e.target.value })}
-            className="mt-1 w-full rounded-md border border-stone-line px-4 py-3"
+            className="mt-1 w-full rounded-xl border border-stone-line px-4 py-3 text-base"
           />
         </label>
         <label className="text-sm font-medium">

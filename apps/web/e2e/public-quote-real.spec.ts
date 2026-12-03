@@ -6,7 +6,8 @@ async function openTarmacQuote(page: Page, condition: "good" | "minor") {
   const essential = page.getByRole("button", { name: "Essential only" });
   if (await essential.isVisible().catch(() => false)) await essential.click();
   await page.getByLabel("Postcode").fill("L39 2YG");
-  await page.getByLabel("Town (optional)").fill("Ormskirk");
+  await expect(page.getByRole("button", { name: /Tarmac Restore/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Check coverage" })).toHaveCount(0);
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await page.getByPlaceholder("Length (m)").first().fill("10");
   await page.getByPlaceholder("Width (m)").first().fill("4");
