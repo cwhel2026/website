@@ -9,7 +9,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.bookkeeping import BookkeepingReviewItem, ReviewItemStatus
 from app.models.company import CompanyOnboardingTask, OnboardingTaskStatus
-from app.services.compliance.engine import upcoming_reminders
+from app.models.compliance import ComplianceStatus
+from app.services.compliance.engine import refresh_compliance_calendar, upcoming_reminders
 from app.services.finance.freeagent_adapter import freeagent_status
 from app.services.finance.watchdog import run_financial_watchdog
 
@@ -53,6 +54,20 @@ async def build_financial_tasks(db: AsyncSession, *, limit: int = 25) -> list[di
                 due=date.fromisoformat(ob["due_date"]) if ob.get("due_date") else None,
             )
         )
+
+    for ob in await refresh_compliance_calendar(db):
+        if ob.status == ComplianceStatus.INFO_REQUIRED:
+            tasks.append(
+                _task(
+                    f"verify_{ob.slug}",
+                    f"Verify: {ob.title}",
+                    "A statutory deadline must not be guessed.",
+                    "Before relying on the compliance calendar",
+                    f"{ob.plain_language} Official guidance: {ob.source_url}",
+                    professional=True,
+                    severity="high",
+                )
+            )
 
     watchdog = await run_financial_watchdog(db)
     for issue in watchdog[:10]:
