@@ -95,3 +95,34 @@ async def mark_onboarding_complete(
     profile.onboarding_completed_at = datetime.now(UTC)
     await db.commit()
     return {"status": "ok"}
+
+@router.get("/register-preview")
+async def company_register_preview(
+    db: Annotated[AsyncSession, Depends(get_db)],
+    _: Annotated[User, Depends(get_current_admin)],
+) -> dict:
+    import httpx
+
+    from app.services.company.companies_house import fetch_company, parse_register_dates
+
+    profile = await get_or_create_profile(db)
+    if not profile.companies_house_number:
+        raise HTTPException(400, "Add your company number in Company setup.")
+    try:
+        payload = await fetch_company(profile.companies_house_number)
+        deadlines = parse_register_dates(payload)
+    except RuntimeError as exc:
+        raise HTTPException(503, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(422, "Invalid company number or register response.") from exc
+    except httpx.HTTPError as exc:
+        raise HTTPException(502, "Companies House lookup failed.") from exc
+    return {
+        "company_number": payload["company_number"],
+        "registered_name": payload.get("company_name"),
+        "company_status": payload.get("company_status"),
+        "incorporation_date": payload.get("date_of_creation"),
+        "deadlines": deadlines,
+        "source": "Companies House public register",
+        "persisted": False,
+    }

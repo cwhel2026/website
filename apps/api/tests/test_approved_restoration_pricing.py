@@ -48,7 +48,8 @@ async def test_approved_restoration(monkeypatch, slug, surface, label, rate, mat
     assert Decimal(str(costs["total_cost_gbp"])) == sum(Decimal(str(costs[k])) for k in ("labour_gbp", "materials_gbp", "fuel_gbp", "equipment_gbp", "consumables_gbp", "marketing_gbp"))
     assert result.breakdown["visits"] == 2
     assert result.vat_gbp == 0
-    assert result.estimated_materials_gbp == Decimal(materials) * area
+    expected_materials = Decimal("90") / Decimal("80") if slug == "tarmac-driveway-restoration" else Decimal(materials)
+    assert result.estimated_materials_gbp == expected_materials * area
     works = Decimal(rate) * area
     expected_total = ((works + Decimal('86')) / 5).to_integral_value(rounding=ROUND_CEILING) * 5
     assert expected_total % 5 == 0

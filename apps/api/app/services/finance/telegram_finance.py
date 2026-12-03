@@ -24,6 +24,23 @@ async def proactive_finance_nudge(db: AsyncSession) -> str | None:
 
 async def answer_finance_question(db: AsyncSession, text: str) -> str | None:
     lower = text.lower()
+    if lower.strip() in ("/paymentreview", "review incoming payments", "unmatched payments"):
+        from app.services.finance.payment_intelligence import payment_review
+
+        report = await payment_review(db)
+        lines = ["Incoming payment review (suggestions only):"]
+        for row in report["records"][:8]:
+            lines.append(f"£{row['amount_gbp']} on {row['date']}: {row['status']}")
+            for candidate in row["candidates"][:2]:
+                lines.append(
+                    f"  Invoice {candidate['invoice_number']} | "
+                    f"job {candidate['job_id'] or 'not linked'}"
+                )
+        if not report["records"]:
+            lines.append("No unmatched incoming payments in local records. Bank coverage not verified.")
+        if report["transactions_truncated"] or report["invoices_truncated"]:
+            lines.append("Limited sample; additional records require review.")
+        return "\n".join(lines)
     if "reserve" in lower and "tax" in lower:
         payload = await compute_tax_reserves(db)
         if payload.get("recommended_reserve_gbp") is None:

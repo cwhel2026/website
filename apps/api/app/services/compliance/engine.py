@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from calendar import monthrange
 from datetime import date, timedelta
 
 from sqlalchemy import select
@@ -11,17 +12,10 @@ from app.models.company import CompanyProfile, PayrollStatus, VatStatus
 from app.models.compliance import ComplianceObligation, ComplianceStatus
 
 
-def _accounts_due(inc: date, ref_month: int, ref_day: int) -> date:
-    """Companies House accounts due 9 months after ARD."""
-    try:
-        ard = date(inc.year if inc.month <= ref_month else inc.year + 1, ref_month, ref_day)
-    except ValueError:
-        ard = date(inc.year, ref_month, min(ref_day, 28))
-    return ard + timedelta(days=9 * 30)
-
-
-def _confirmation_statement_due(inc: date) -> date:
-    return inc + timedelta(days=365)
+def add_months(value: date, months: int) -> date:
+    year, month = divmod(value.year * 12 + value.month - 1 + months, 12)
+    month += 1
+    return date(year, month, min(value.day, monthrange(year, month)[1]))
 
 
 async def refresh_compliance_calendar(db: AsyncSession) -> list[ComplianceObligation]:
@@ -51,11 +45,27 @@ async def refresh_compliance_calendar(db: AsyncSession) -> list[ComplianceObliga
             "slug": "corporation_tax_return",
             "title": "Corporation tax return (CT600)",
             "plain_language": (
-                "Tell HMRC your company profits and pay corporation tax — usually within 12 months of your accounting period end."
+                "File CT600 within 12 months of the corporation tax accounting period end. Payment has a separate deadline."
             ),
             "why_it_matters": "Penalties accrue for late returns and late payment.",
             "source_url": "https://www.gov.uk/corporation-tax",
             "sort_order": 30,
+        },
+        {
+            "slug": "corporation_tax_payment",
+            "title": "Corporation tax payment",
+            "plain_language": "Confirm the HMRC accounting period and liability; payment is normally due nine months and one day after period end.",
+            "why_it_matters": "Late payment can attract interest.",
+            "source_url": "https://www.gov.uk/pay-corporation-tax",
+            "sort_order": 31,
+        },
+        {
+            "slug": "corporation_tax_registration",
+            "title": "Corporation tax registration",
+            "plain_language": "Notify HMRC within three months of starting business activity; confirm registration in your business tax account.",
+            "why_it_matters": "HMRC needs accurate trading dates.",
+            "source_url": "https://www.gov.uk/limited-company-formation/company-records",
+            "sort_order": 5,
         },
         {
             "slug": "personal_sa",
@@ -117,23 +127,24 @@ async def refresh_compliance_calendar(db: AsyncSession) -> list[ComplianceObliga
             ob.why_it_matters = spec["why_it_matters"]
             ob.source_url = spec["source_url"]
 
+        # Recurring deadlines cannot be inferred from incorporation alone:
+        # obtain the current Companies House and HMRC periods first.
+        if ob.evidence_note and ob.status in (
+            ComplianceStatus.COMPLETED, ComplianceStatus.ACCEPTED,
+            ComplianceStatus.SUBMITTED,
+        ):
+            out.append(ob)
+            continue
         due: date | None = None
-        if prof and prof.incorporation_date:
-            if spec["slug"] == "confirmation_statement":
-                due = _confirmation_statement_due(prof.incorporation_date)
-            elif spec["slug"] == "annual_accounts" and prof.accounting_reference_month:
-                due = _accounts_due(
-                    prof.incorporation_date,
-                    prof.accounting_reference_month,
-                    prof.accounting_reference_day or 28,
-                )
-            elif spec["slug"] == "corporation_tax_return" and prof.accounting_reference_month:
-                due = _accounts_due(
-                    prof.incorporation_date,
-                    prof.accounting_reference_month,
-                    prof.accounting_reference_day or 28,
-                ) + timedelta(days=30)
-
+        if prof and spec["slug"] == "corporation_tax_registration":
+            if prof.corporation_tax_registered is True:
+                ob.status = ComplianceStatus.COMPLETED
+                ob.due_date = None
+                out.append(ob)
+                continue
+            if prof.trading_start_date:
+                due = add_months(prof.trading_start_date, 3)
+        ob.rule_version = "verified-period-required-v2"
         ob.due_date = due
         if due is None:
             ob.status = ComplianceStatus.INFO_REQUIRED
