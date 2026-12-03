@@ -42,13 +42,13 @@ def fuel_assumptions() -> tuple[Decimal, Decimal, str]:
     """UK imperial MPG and GBP/litre; defaults are estimates, not receipts."""
     try:
         mpg = Decimal(os.getenv("SURFACECOAT_VAN_MPG", "30"))
-        price = Decimal(os.getenv("SURFACECOAT_DIESEL_GBP_PER_LITRE", "1.50"))
+        price = Decimal(os.getenv("SURFACECOAT_DIESEL_GBP_PER_LITRE", "1.80"))
         if not mpg.is_finite() or not price.is_finite() or not 5 <= mpg <= 100 or not 0 < price <= 5:
             raise ValueError("Invalid fuel settings")
         source = "configured" if os.getenv("SURFACECOAT_VAN_MPG") and os.getenv("SURFACECOAT_DIESEL_GBP_PER_LITRE") else "planning_defaults"
         return mpg, price, source
     except (ArithmeticError, ValueError):
-        return Decimal("30"), Decimal("1.50"), "invalid_settings_fallback"
+        return Decimal("30"), Decimal("1.80"), "invalid_settings_fallback"
 
 
 def estimated_fuel_cost(miles: Decimal, mpg: Decimal, price: Decimal) -> Decimal:
