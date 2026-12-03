@@ -7,7 +7,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.approvals import ApprovalRequest, ApprovalStatus
 from app.models.jobs import Job, JobStatus, Appointment, AppointmentStatus
-from app.models.crm import Enquiry, OwnerFollowUp
+from app.models.crm import Customer, Enquiry, OwnerFollowUp
+from app.models.notifications import NotificationOutbox, OutboxStatus
 from app.models.finance import Invoice, InvoiceStatus, BankTransaction
 from app.models.quotation import Quotation, QuotationStatus
 from app.models.marketing_ops import CommercialProspect, OutreachMessage, OutreachMessageStatus
@@ -61,14 +62,6 @@ async def run_business_director_scan(db: AsyncSession) -> list[AgentTask]:
                 priority=90,
             )
         )
-
-    followups = await db.scalar(
-        select(func.count()).select_from(OwnerFollowUp)
-        .join(Enquiry, Enquiry.id == OwnerFollowUp.enquiry_id)
-        .where(OwnerFollowUp.status == "open", OwnerFollowUp.due_at <= datetime.now(UTC), Enquiry.is_test.is_(False))
-    )
-    if followups:
-        created.append(AgentTask(agent_slug="personal_assistant", action_key="review_due_followups", title=f"Review {followups} due customer follow-up(s)", payload_json=json.dumps({"count": followups}), priority=85))
 
     alerts = await low_stock_alerts(db)
     for alert in alerts[:3]:
@@ -150,6 +143,8 @@ SIGNAL_ACTIONS = {
     "unreconciled_bank": ("finance", "Review unreconciled bank transactions", 75),
     "pending_quotes": ("customer_service", "Review provisional quotations", 65),
     "outreach_review": ("marketing", "Review outreach drafts", 60),
+    "customer_email_review": ("personal_assistant", "Check uncertain customer emails in Gmail Sent before retrying", 88),
+    "overdue_sales_followups": ("marketing", "Review overdue customer follow-ups", 86),
 }
 
 
@@ -164,7 +159,33 @@ async def director_signals(db: AsyncSession) -> dict[str, int]:
         "pending_quotes": select(func.count()).select_from(Quotation).where(Quotation.is_test.is_(False), Quotation.status == QuotationStatus.PROVISIONAL),
         "outreach_review": select(func.count()).select_from(OutreachMessage).join(CommercialProspect).where(OutreachMessage.status == OutreachMessageStatus.PENDING_APPROVAL, CommercialProspect.opt_out.is_(False)),
     }
+    queries.update(customer_sales_signal_queries())
     return {key: int(await db.scalar(query) or 0) for key, query in queries.items()}
+
+
+def customer_sales_signal_queries():
+    """Count genuine outstanding sales work across all records, not a dashboard sample."""
+    from sqlalchemy import String, cast, and_, or_
+    from app.services.customer_communications_health import INTENTIONS
+    genuine = (Enquiry.is_test.is_(False), Customer.is_test.is_(False),
+               or_(Quotation.id.is_(None), Quotation.is_test.is_(False)))
+    key = "customer-request:" + cast(Enquiry.id, String) + ":" + Enquiry.intention
+    return {
+        "customer_email_review": select(func.count()).select_from(Enquiry)
+            .join(Customer, Customer.id == Enquiry.customer_id)
+            .outerjoin(Quotation, Quotation.id == Enquiry.quotation_id)
+            .outerjoin(NotificationOutbox, and_(NotificationOutbox.dedupe_key == key,
+                NotificationOutbox.channel == "workspace_email",
+                NotificationOutbox.category == "quotation_acknowledgement"))
+            .where(*genuine, Enquiry.intention.in_(INTENTIONS),
+                or_(NotificationOutbox.id.is_(None), NotificationOutbox.status.in_(
+                    (OutboxStatus.FAILED, OutboxStatus.SENDING)))),
+        "overdue_sales_followups": select(func.count()).select_from(OwnerFollowUp)
+            .join(Enquiry, Enquiry.id == OwnerFollowUp.enquiry_id)
+            .join(Customer, Customer.id == Enquiry.customer_id)
+            .outerjoin(Quotation, Quotation.id == Enquiry.quotation_id)
+            .where(*genuine, OwnerFollowUp.status == "open", OwnerFollowUp.due_at <= datetime.now(UTC)),
+    }
 
 
 async def reconcile_signal_tasks(db, tasks, signals):
