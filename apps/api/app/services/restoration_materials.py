@@ -36,7 +36,7 @@ def estimate_materials(service_slug: str, area: Decimal, specs: list[MaterialSpe
         if (not all(v.is_finite() for v in values) or min(values[:2]) <= 0
                 or spec.pack_price_gbp < 0 or not 0 <= spec.waste_percent <= 100
                 or not isinstance(spec.coats, int) or not 1 <= spec.coats <= 10
-                or spec.unit not in {"litre", "kg"}):
+                or spec.unit not in {"litre", "kg", "tub"}):
             raise ValueError("Invalid material configuration")
         quantity = area * spec.coats / spec.coverage_sqm_per_unit * (1 + spec.waste_percent / 100)
         packs = (quantity / spec.pack_size).to_integral_value(rounding=ROUND_CEILING)
@@ -50,3 +50,8 @@ def estimate_materials(service_slug: str, area: Decimal, specs: list[MaterialSpe
                       "purchase_cost_gbp": str(purchase)})
     return {"lines": lines, "consumed_cost_gbp": str(consumed_total),
             "purchase_cost_gbp": str(purchase_total)}
+
+
+def marlcoating_default() -> MaterialSpec:
+    """Owner-confirmed pack price and coverage, one application."""
+    return MaterialSpec("recolouring", "tub", Decimal("80"), Decimal("1"), Decimal("90"))
