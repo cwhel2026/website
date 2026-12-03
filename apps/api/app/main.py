@@ -25,6 +25,7 @@ from app.routers import (
     briefings,
     calendar,
     communications,
+    communications_health,
     crm,
     marketing,
     marketing_content,
@@ -195,6 +196,7 @@ app.include_router(approvals.router, prefix=prefix)
 app.include_router(briefings.router, prefix=prefix)
 app.include_router(automations.router, prefix=prefix)
 app.include_router(communications.router, prefix=prefix)
+app.include_router(communications_health.router, prefix=prefix)
 app.include_router(telegram.router, prefix=prefix)
 app.include_router(notifications.router, prefix=prefix)
 app.include_router(marketing.router, prefix=prefix)
