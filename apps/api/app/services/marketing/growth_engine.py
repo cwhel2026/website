@@ -16,6 +16,7 @@ from app.models.marketing import AdPlatform, RegionalCampaign
 from app.models.marketing_experiment import MarketingExperiment
 from app.services.marketing.budget_controls import get_or_create_budget_policy
 from app.services.marketing.capacity_engine import territory_demand_insights
+from app.services.marketing.territory_exploration import territory_exploration
 from app.services.marketing.profitability_full import marketing_profitability_full
 from app.services.marketing.creative_brief import build_weekly_creative_brief
 from app.services.marketing.competitor_research import list_competitor_findings
@@ -58,9 +59,9 @@ ANGLE_LIBRARY: tuple[dict[str, str], ...] = (
     {
         "id": "volume_offer", "framework": "Hook–Story–Offer",
         "hypothesis": "Transparent size-based pricing improves conversion on larger jobs.",
-        "headline": "Larger driveway? Save up to 25%.",
-        "copy": "Our automatic larger-area discounts start at 50m² and reach 25% for eligible jobs of 1,000m²+. Check the exact price for your {service} in {area}.",
-        "creative": "A clear size-tier graphic showing 3%, 5%, 10%, 15%, 20%, 25%, with eligibility and no fake countdown.",
+        "headline": "Larger driveway? Check your size-based saving.",
+        "copy": "Our instant quotation calculates eligible size-based savings. Check the exact price for your {service} in {area}.",
+        "creative": "A clear size-based offer using current verified quotation rules, with eligibility and no fake countdown.",
         "kpi": "qualified_quotes_50sqm_plus",
     },
     {
@@ -183,6 +184,7 @@ async def build_growth_snapshot(db: AsyncSession) -> dict:
         "global_capacity": {"booked_slots": capacity.booked_slots, "spare_slots": capacity.spare_slots,
                             "horizon_days": capacity.horizon_days, "note": capacity.note},
         "areas": ranked,
+        "territory_exploration": await territory_exploration(db),
         "budget_scenario": budget,
         "owner_controls": {
             "weekly_limit_gbp": str(policy.weekly_limit_gbp),
