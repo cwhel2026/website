@@ -90,3 +90,32 @@ class GoogleAdsClient:
         if self.dry_run:
             return GoogleAdsTransportResult(ok=True, dry_run=True, payload={"paused": 0})
         return GoogleAdsTransportResult(ok=False, dry_run=False, payload={}, message="Implement after OAuth verified")
+
+    async def keyword_ideas(self, *, seeds: list[str], geo_ids: list[str]) -> GoogleAdsTransportResult:
+        """Read-only Keyword Planner; explicit geographic scope required."""
+        if self.dry_run:
+            return GoogleAdsTransportResult(False, True, {}, "Live Google Ads not configured")
+        customer = str(self.settings.google_ads_customer_id or "").replace("-", "")
+        if len(customer) != 10 or not customer.isascii() or not customer.isdigit():
+            return GoogleAdsTransportResult(False, False, {}, "Valid customer ID required")
+        if not 1 <= len(seeds) <= 20 or any(not isinstance(x, str) or not x.strip() or len(x) > 80 for x in seeds):
+            return GoogleAdsTransportResult(False, False, {}, "Supply 1–20 valid seed keywords")
+        if not 1 <= len(geo_ids) <= 10 or any(not isinstance(x, str) or not x.isascii() or not x.isdigit() for x in geo_ids):
+            return GoogleAdsTransportResult(False, False, {}, "Supply verified Google geographic criterion IDs")
+        try:
+            async with httpx.AsyncClient(timeout=45, follow_redirects=False) as client:
+                headers = await self._headers(client)
+                response = await client.post(f"{GOOGLE_ADS_API}/customers/{customer}:generateKeywordIdeas",
+                    headers=headers, json={"language": "languageConstants/1000",
+                    "geoTargetConstants": ["geoTargetConstants/" + x for x in geo_ids],
+                    "keywordPlanNetwork": "GOOGLE_SEARCH", "includeAdultKeywords": False,
+                    "keywordSeed": {"keywords": seeds}, "pageSize": 200})
+                response.raise_for_status()
+                payload = response.json()
+                if not isinstance(payload, dict) or not isinstance(payload.get("results", []), list):
+                    raise ValueError("Unexpected response")
+                return GoogleAdsTransportResult(True, False, {"ideas": payload.get("results", [])[:200],
+                    "possibly_truncated": bool(payload.get("nextPageToken")) or len(payload.get("results", [])) > 200,
+                    "geo_ids": geo_ids, "basis": "Historical estimates; bids in account currency, not actual CPC or profit"})
+        except (httpx.HTTPError, ValueError, TypeError, AttributeError):
+            return GoogleAdsTransportResult(False, False, {}, "Keyword Planner unavailable; verify credentials and access")
