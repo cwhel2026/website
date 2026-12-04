@@ -65,7 +65,7 @@ def clean_ad_row(row: dict) -> dict:
     return result
 
 
-async def fetch_meta_campaign_insights(*, days: int = 7, level: str = "campaign") -> dict:
+async def fetch_meta_campaign_insights(*, days: int = 7, level: str = "campaign", previous_week: bool = False) -> dict:
     if level not in ("campaign", "ad"):
         return {"ok": False, "reason": "Unsupported insight level", "campaigns": []}
 
@@ -90,6 +90,15 @@ async def fetch_meta_campaign_insights(*, days: int = 7, level: str = "campaign"
     }
     if level == "ad":
         params["fields"] += ",ad_id,ad_name,adset_id,inline_link_clicks,frequency,reach"
+    if previous_week:
+        if days != 7:
+            return {"ok": False, "reason": "Previous week requires seven-day window"}
+        from datetime import timedelta
+        import json
+        from zoneinfo import ZoneInfo
+        today = datetime.now(ZoneInfo("Europe/London")).date()
+        params.pop("date_preset", None)
+        params["time_range"] = json.dumps({"since": str(today - timedelta(days=14)), "until": str(today - timedelta(days=8))})
     results: list[dict] = []
     seen: set[str] = set()
     has_more = False
