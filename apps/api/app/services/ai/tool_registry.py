@@ -355,6 +355,11 @@ async def run_tool(db: AsyncSession, name: str, args: dict | None = None, *, age
             return {"error": "Campaign financial attribution requires the authorised director."}
         from app.services.marketing.attributed_performance import attributed_performance
         return await attributed_performance(db, days=30)
+    if name == "marketing_creative_review":
+        if agent_slug not in {"marketing", "personal_assistant"}:
+            return {"error": "Creative review requires authorised director."}
+        from app.services.marketing.creative_review import creative_review
+        return await creative_review()
     if name == "marketing_meta_campaign_insights":
         if agent_slug not in {"marketing", "personal_assistant"}:
             return {"error": "Live advertising insights require the authorised director."}
@@ -461,6 +466,7 @@ OPENAI_TOOL_SPECS.append({"type": "function", "function": {
 for name, description in [
     ("marketing_growth_engine", "Read live SurfaceCoat diary/CRM capacity, real budget rules and Alex's local Meta campaign creative hypotheses. This is a read-only planning tool: no ads launched or spend authorised."),
     ("marketing_attributed_performance", "Review direct single-campaign attribution from real enquiries through saved quotations to completed jobs and paid invoices. Ambiguous credit, missing costs and period spend are explicitly withheld."),
+    ("marketing_creative_review", "Compare individual ads across adjacent seven-day windows for possible fatigue. Read-only observational signals, not proven winners or permission to spend."),
     ("marketing_meta_campaign_insights", "Read verified 7-day Meta campaign spend, impressions and clicks when linked. These are provider metrics, not proven job profit or ads created."),
 ]:
     OPENAI_TOOL_SPECS.append({"type": "function", "function": {
