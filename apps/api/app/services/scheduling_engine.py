@@ -125,6 +125,12 @@ def slot_inside_working_hours(settings: SchedulingSettings, start: datetime, end
     return work_start <= start_clock and end_clock <= work_end
 
 
+def travel_guard_window(start: datetime, end: datetime, travel_minutes: int) -> tuple[datetime, datetime]:
+    """Conservative diary allowance, not a verified road route."""
+    buffer = timedelta(minutes=max(0, travel_minutes))
+    return start - buffer, end + buffer
+
+
 async def propose_two_stage_slots(
     db: AsyncSession,
     *,
@@ -167,8 +173,8 @@ async def propose_two_stage_slots(
     while not already_prepared and len(prep_slots) < max_prep_slots and cursor < horizon:
         start = cursor
         end = start + timedelta(minutes=prep_minutes)
-        if start > now and slot_inside_working_hours(settings, start, end):
-            conflicts = await find_conflicts(db, start, end)
+        if start > now and end <= horizon and slot_inside_working_hours(settings, start, end):
+            conflicts = await find_conflicts(db, *travel_guard_window(start, end, travel))
             wash_score = score_window(
                 WorkActivity.WASHING,
                 product_profile,
@@ -204,11 +210,12 @@ async def propose_two_stage_slots(
     if already_prepared and coat_horizon <= earliest_coat_start:
         # Overdue jobs still need a safe recovery window.
         coat_horizon = earliest_coat_start + timedelta(days=7)
+    coat_horizon = min(coat_horizon, horizon)
     while len(coat_slots) < max_prep_slots and coat_cursor < coat_horizon:
         c_start = coat_cursor
         c_end = c_start + timedelta(minutes=coat_minutes)
         if c_start > now and c_end <= coat_horizon and slot_inside_working_hours(settings, c_start, c_end):
-            conflicts = await find_conflicts(db, c_start, c_end)
+            conflicts = await find_conflicts(db, *travel_guard_window(c_start, c_end, travel))
             coat_score = score_window(
                 WorkActivity.COATING,
                 product_profile,
