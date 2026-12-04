@@ -79,7 +79,10 @@ async def job_clustering(db, days=14):
         for a in coats:
             by_job[a.job_id].append(a)
     reviews = [r for j in jobs[:100] if (r := coating_review(j, by_job[j.id], now.astimezone(LONDON).date()))]
-    return {"window_days": days, "appointments_examined": len(rows[:200]),
+    reviews.sort(key=lambda r: (r["days_remaining"], r["job"]))
+    return {"urgent_coating_reviews": sum(r["days_remaining"] <= 2 for r in reviews),
+        "overdue_coating_reviews": sum(r["days_remaining"] < 0 for r in reviews),
+        "window_days": days, "appointments_examined": len(rows[:200]),
         "missing_coordinates": sum(not valid_point(a) for a, _ in rows[:200]),
         "nearby_pairs": nearby_pairs(rows[:200]), "coating_reviews": reviews,
         "truncated": len(rows) > 200 or len(jobs) > 100,
