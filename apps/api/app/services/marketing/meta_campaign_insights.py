@@ -46,7 +46,29 @@ def _clean_row(row: dict) -> dict:
     }
 
 
-async def fetch_meta_campaign_insights(*, days: int = 7) -> dict:
+def clean_ad_row(row: dict) -> dict:
+    result = _clean_row(row)
+    impressions = result["impressions"]
+    links = row.get("inline_link_clicks")
+    link_count = int(_nonnegative_decimal(links)) if links is not None else None
+    spend = D(result["spend_account_currency"])
+    result.update({
+        "ad_id": str(row.get("ad_id") or ""),
+        "ad_name": str(row.get("ad_name") or "")[:200],
+        "adset_id": str(row.get("adset_id") or ""),
+        "link_clicks": link_count,
+        "link_ctr_percent": str((D(link_count) * 100 / impressions).quantize(D(".01"))) if link_count is not None and impressions else None,
+        "link_cpc_account_currency": str((spend / link_count).quantize(D(".01"))) if link_count else None,
+        "frequency": row.get("frequency"),
+        "reach": row.get("reach"),
+    })
+    return result
+
+
+async def fetch_meta_campaign_insights(*, days: int = 7, level: str = "campaign") -> dict:
+    if level not in ("campaign", "ad"):
+        return {"ok": False, "reason": "Unsupported insight level", "campaigns": []}
+
     if days not in ALLOWED_WINDOWS:
         return {"ok": False, "reason": "Only 7-day and 30-day periods are supported", "campaigns": []}
     settings = get_settings()
@@ -61,11 +83,13 @@ async def fetch_meta_campaign_insights(*, days: int = 7) -> dict:
         return {"ok": False, "reason": "Meta ad account ID must contain only digits", "campaigns": []}
     url = f"https://graph.facebook.com/{API_VERSION}/{act}/insights"
     params: dict[str, str] = {
-        "level": "campaign",
+        "level": level,
         "fields": "campaign_id,campaign_name,spend,impressions,clicks,date_start,date_stop",
         "date_preset": ALLOWED_WINDOWS[days],
         "limit": "100",
     }
+    if level == "ad":
+        params["fields"] += ",ad_id,ad_name,adset_id,inline_link_clicks,frequency,reach"
     results: list[dict] = []
     seen: set[str] = set()
     has_more = False
@@ -91,8 +115,8 @@ async def fetch_meta_campaign_insights(*, days: int = 7) -> dict:
                 for raw in payload["data"]:
                     if not isinstance(raw, dict):
                         continue
-                    cleaned = _clean_row(raw)
-                    campaign_id = cleaned["campaign_id"]
+                    cleaned = clean_ad_row(raw) if level == "ad" else _clean_row(raw)
+                    campaign_id = cleaned["ad_id"] if level == "ad" else cleaned["campaign_id"]
                     if campaign_id and campaign_id not in seen:
                         seen.add(campaign_id)
                         results.append(cleaned)
@@ -108,9 +132,15 @@ async def fetch_meta_campaign_insights(*, days: int = 7) -> dict:
     return {
         "ok": True, "source": "live_meta_marketing_api", "api_version": API_VERSION,
         "window_days": days, "fetched_at": datetime.now(UTC).isoformat(),
-        "campaigns": results, "account_currency": currency,
+        "campaigns": results if level == "campaign" else [],
+        "ads": results if level == "ad" else [], "level": level, "account_currency": currency,
         "total_spend_account_currency": str(total_spend),
         "total_spend_gbp": str(total_spend) if currency == "GBP" else None,
         "possibly_truncated": has_more,
         "warning": "Meta reports spend in the ad account currency, impressions and clicks. Lead-to-paid-job attribution and advertising profit require verified linked CRM and invoices. Metrics are not simulated.",
     }
+
+
+async def fetch_meta_ad_insights(*, days: int = 7) -> dict:
+    """Read-only individual ad metrics; no inferred creative-level conversions."""
+    return await fetch_meta_campaign_insights(days=days, level="ad")
