@@ -1,13 +1,14 @@
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.models.approvals import ApprovalRequest, ApprovalStatus
 from app.models.jobs import Appointment, AppointmentStatus, AppointmentType, Job, JobStatus
 from app.models.quotation import Quotation
+from app.models.crm import Customer
 from app.services.analytics_service import build_analytics_snapshot
 from app.services.marketing.budget_controls import weekly_spend_summary
 from app.services.marketing.capacity_engine import global_capacity_snapshot, territory_demand_insights
@@ -26,7 +27,10 @@ async def _appointments_between(db: AsyncSession, start: datetime, end: datetime
     result = await db.execute(
         select(Appointment, Job)
         .join(Job)
-        .where(Appointment.scheduled_start >= start, Appointment.scheduled_start < end, Appointment.status == AppointmentStatus.CONFIRMED)
+        .join(Customer, Customer.id == Job.customer_id)
+        .outerjoin(Quotation, Quotation.id == Job.quotation_id)
+        .where(Customer.is_test.is_(False), or_(Job.quotation_id.is_(None), Quotation.is_test.is_(False)),
+               Appointment.scheduled_start >= start, Appointment.scheduled_start < end, Appointment.status == AppointmentStatus.CONFIRMED)
         .order_by(Appointment.scheduled_start)
     )
     items = []
@@ -38,6 +42,9 @@ async def _appointments_between(db: AsyncSession, start: datetime, end: datetime
                 "start": appt.scheduled_start.isoformat(),
                 "start_uk": appt.scheduled_start.astimezone(uk_now().tzinfo).isoformat(),
                 "postcode": appt.postcode,
+                "end_uk": appt.scheduled_end.astimezone(uk_now().tzinfo).isoformat(),
+                "duration_minutes": int((appt.scheduled_end - appt.scheduled_start).total_seconds() / 60),
+                "weather_suitable_at_last_record": appt.weather_suitable,
             }
         )
     return items
@@ -250,9 +257,12 @@ async def tool_schedule_proposals(db: AsyncSession) -> dict[str, Any]:
 
     result = await db.execute(
         select(Job, CustomerProperty)
+        .join(Customer, Customer.id == Job.customer_id)
+        .outerjoin(Quotation, Quotation.id == Job.quotation_id)
         .outerjoin(CustomerProperty, (CustomerProperty.id == Job.property_id) & (CustomerProperty.customer_id == Job.customer_id))
         .options(selectinload(Job.appointments))
-        .where(Job.status.in_([JobStatus.RESTORATION_PENDING, JobStatus.PREPARATION_COMPLETED]))
+        .where(Customer.is_test.is_(False), or_(Job.quotation_id.is_(None), Quotation.is_test.is_(False)),
+               Job.status.in_([JobStatus.RESTORATION_PENDING, JobStatus.PREPARATION_COMPLETED]))
         .order_by(Job.seven_day_target_date.asc().nulls_last())
         .limit(5)
     )
