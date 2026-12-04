@@ -703,15 +703,42 @@ def facebook_group_discovery(self) -> dict:
             groups = (await db.scalars(select(FacebookGroup).where(
                 FacebookGroup.created_at >= datetime.now(UTC)-timedelta(hours=24)
             ).order_by(FacebookGroup.created_at.desc()).limit(15))).all()
-            body = f"Imported: {sum(r.get('imported', 0) for r in results)}\nRules reviewed: {research['reviewed']}\nPublic candidates: {research['public_candidates']}\nManual review: {research['manual_review']}\n"
             from collections import Counter
+            from app.services.facebook_group_marketing import today_posting_list
+            from app.services.facebook_scan_budget import budget_status
             rejected, regions = Counter(), Counter()
             for result in results:
                 rejected.update(result.get("rejected", {}))
                 regions.update(result.get("regions", {}))
-            body += f"Rejected results: {sum(rejected.values())}\\nIndexed rule leads: {research.get('indexed_leads', 0)}\\n"
-            body += "Regional imports: " + (", ".join(f"{k}: {v}" for k, v in sorted(regions.items())) or "None") + "\\n"
-            body += "\\n".join(f"{g.name} ({g.town}): {g.facebook_url}" for g in groups)
+            imported = sum(r.get("imported", 0) for r in results)
+            plan = await today_posting_list(db)
+            budget = await budget_status()
+            lines = [
+                "FACEBOOK MARKETING INTELLIGENCE",
+                "",
+                f"Searches completed: {sum(r.get('searches', 0) for r in results)}",
+                f"New groups: {imported}",
+                f"Duplicates skipped: {sum(r.get('duplicates', 0) for r in results)}",
+                f"Uncertain candidates retained: {sum(r.get('uncertain', 0) for r in results)}",
+                f"Rules reviewed: {research['reviewed']}",
+                f"Public rule candidates: {research['public_candidates']}",
+                f"Manual rule review: {research['manual_review']}",
+                f"Eligible for manual posting today: {plan['count']}",
+                f"Search quota: {budget['used']}/{budget['limit']} used this month",
+                "",
+                "Regional imports: " + (", ".join(f"{k}: {v}" for k, v in sorted(regions.items())) or "None"),
+                "Rejected: " + (", ".join(f"{k}: {v}" for k, v in rejected.most_common()) or "None"),
+            ]
+            errors = [e for r in results for e in r.get("errors", [])]
+            if errors:
+                lines.append("Search errors: " + ", ".join(f"{e['town']}: {e['error']}" for e in errors[:5]))
+            if not imported:
+                lines.append("Next action: inspect rejection reasons and search coverage; no new groups to join from this run.")
+            else:
+                lines.append("Next action: verify new groups and advertising rules before sharing.")
+            lines.extend(["", "Dashboard: /dashboard/marketing/facebook-groups", "", "Recently discovered groups:"])
+            lines.extend(f"{g.name} ({g.town}): {g.facebook_url}" for g in groups)
+            body = "\n".join(lines)
             await enqueue_notification(db, channel="telegram", title="Facebook discovery daily report",
                 body=body[:3800], category="facebook_groups",
                 dedupe_key=f"facebook-discovery:{datetime.now(UTC).date().isoformat()}")
