@@ -33,7 +33,7 @@ async def ranked_targets(db: AsyncSession, *, limit: int = 15) -> list[dict]:
                 targets.append({"area": area, "town": town, "category": category,
                                 "known_groups": known.get(key, 0), "last_scan": last.isoformat() if last else None,
                                 "priority": score, "due": last is None or now - last >= timedelta(days=30)})
-    targets.sort(key=lambda t: (not t["due"], t["last_scan"] or "", t["category"], t["town"]))
+    targets.sort(key=lambda t: (not t["due"], t["last_scan"] or "", t["known_groups"], t["category"], t["town"]))
     queues = {area: [t for t in targets if t["area"] == area] for area in sorted(REGIONS)}
     ordered = []
     while any(queues.values()):
@@ -52,10 +52,13 @@ async def scan_and_import(db: AsyncSession, *, max_scans: int = 3) -> dict:
     attempts = min(max(0, max_scans), 5, budget["remaining"])
     scanned, added, errors = 0, 0, []
     rejected, regions = {}, {}
+    duplicates, uncertain = 0, 0
+    searched_targets = []
     for target in [row for row in targets if row["due"]][:attempts]:
         try:
             found = await discover(target["area"], target["town"], target["category"])
             scanned += 1
+            searched_targets.append(f"{target['town']} / {target['category']}")
             for reason, count in found.get("rejected", {}).items():
                 rejected[reason] = rejected.get(reason, 0) + count
             for candidate in found["groups"]:
@@ -64,17 +67,19 @@ async def scan_and_import(db: AsyncSession, *, max_scans: int = 3) -> dict:
                     continue
                 exists = await db.scalar(select(FacebookGroup.id).where(FacebookGroup.facebook_url == url))
                 if exists:
+                    duplicates += 1
                     continue
                 db.add(FacebookGroup(
                     name=candidate["name"][:255], facebook_url=url,
                     area=candidate["area"], town=candidate["town"], category=candidate["category"],
                     source_evidence=candidate.get("source_evidence"),
-                    notes="Discovered through public search. Verify group identity, activity and rules before posting.",
+                    notes="Discovered through public search. Verify group identity, activity and rules before posting." + (f" Review reason: {candidate['review_reason']}." if candidate.get("review_reason") else ""),
                     status="needs_verification",
                 ))
                 # Flush to make duplicate checks work inside this transaction.
                 await db.flush()
                 added += 1
+                uncertain += int(bool(candidate.get("review_reason")))
                 regions[target["area"]] = regions.get(target["area"], 0) + 1
             await db.commit()
         except Exception as exc:
@@ -83,4 +88,4 @@ async def scan_and_import(db: AsyncSession, *, max_scans: int = 3) -> dict:
             errors.append({"town": target["town"], "category": target["category"],
                            "error": type(exc).__name__})
     return {"status": "completed" if not errors else "partial", "searches": scanned,
-            "imported": added, "rejected": rejected, "regions": regions, "errors": errors, "budget": await budget_status()}
+            "imported": added, "duplicates": duplicates, "uncertain": uncertain, "targets": searched_targets, "rejected": rejected, "regions": regions, "errors": errors, "budget": await budget_status()}

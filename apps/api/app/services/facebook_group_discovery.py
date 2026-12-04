@@ -44,13 +44,24 @@ def group_url(value: str) -> str | None:
         return None
     return "https://www.facebook.com/groups/" + match.group(1).lower()
 
+def discovery_query(region: str, town: str, category: str) -> str:
+    phrases = {
+        "buy_sell": '("buy and sell" OR marketplace OR classifieds)',
+        "community": '(community OR noticeboard OR residents OR "what\'s on")',
+        "recommendations": '(recommendations OR advice OR "local services")',
+        "business": '(business OR advertising OR trades OR services)',
+    }
+    context = f' "{REGION_CONTEXT[region]}"' if town.casefold() in AMBIGUOUS else ""
+    return f'site:facebook.com/groups/ "{town}"{context} {phrases[category]}'
+
+
 async def discover(region: str, town: str, category: str) -> dict:
     if town not in REGIONS.get(region, []) or category not in CATEGORIES:
         raise ValueError("Unknown discovery area or category")
     key = os.getenv("BRAVE_SEARCH_API_KEY")
     if not key:
         raise RuntimeError("BRAVE_SEARCH_API_KEY is not configured")
-    query = f'site:facebook.com/groups/ "{town}" "{REGION_CONTEXT[region]}" {CATEGORIES[category]}'
+    query = discovery_query(region, town, category)
     attempt = await reserve_search(region, town, category)
     try:
         async with httpx.AsyncClient(timeout=20) as client:
@@ -66,11 +77,12 @@ async def discover(region: str, town: str, category: str) -> dict:
         title = str(result.get("title", "")).strip()
         snippet = str(result.get("description", ""))
         if not url or not title:
+            rejected["not_group_or_missing_title"] = rejected.get("not_group_or_missing_title", 0) + 1
             continue
         reason = candidate_rejection(region, town, title, snippet)
-        if reason:
+        if reason and reason not in {"location_unconfirmed", "relevance_unconfirmed"}:
             rejected[reason] = rejected.get(reason, 0) + 1
             continue
-        candidates[url] = {"name": title[:255], "facebook_url": url, "area": region, "town": town, "category": category, "source_evidence": f"Public search result: {url}\nQuery: {query}\n{snippet[:2000]}", "notes": "Discovery lead only. Verify location, group membership and all advertising rules manually."}
+        candidates[url] = {"review_reason": reason,"name": title[:255], "facebook_url": url, "area": region, "town": town, "category": category, "source_evidence": f"Public search result: {url}\nQuery: {query}\n{snippet[:2000]}", "notes": "Discovery lead only. Verify location, group membership and all advertising rules manually."}
     await finish_search(attempt, "completed", len(candidates))
     return {"query": query, "groups": list(candidates.values()), "count": len(candidates), "rules_verified": False, "rejected": rejected}
