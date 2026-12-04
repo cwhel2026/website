@@ -10,3 +10,11 @@ def test_cpc():
 
 def test_paint_seed():
     assert "tarmac paint" in SEED_GROUPS["paint_alternative"]
+
+
+def test_intent_preserves_paint_opportunity():
+    from app.services.marketing.google_ads.keyword_strategy import classify_intent
+    assert classify_intent("tarmac paint")["action"] == "separate_conversion_experiment"
+    assert classify_intent("professional tarmac paint application")["intent"] == "service_seeking"
+    assert classify_intent("wholesale tarmac paint")["action"] == "review_negative_candidate"
+    assert classify_intent("block paving restoration")["intent"] == "restoration_interest"
