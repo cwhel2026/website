@@ -33,10 +33,18 @@ def review_campaigns(platform, crm):
         elif leads == 0:
             action = "review_tracking_offer_and_landing_page"
         elif c.get("completed_jobs_with_recorded_payments", 0) == 0:
-            action = "review_sales_followup_and_conversion_lag"
+            action = "review_booking_conversion_and_conversion_lag"
         else:
             action = "review_capacity_and_actual_margin_before_scaling"
-        rows.append({"campaign_id": cid, "name": p.get("campaign_name"),
+        impressions = money(p.get("impressions"))
+        click_count = money(clicks)
+        cpm = (spend * 1000 / impressions).quantize(Decimal(".01")) if spend is not None and impressions else None
+        cpc = (spend / click_count).quantize(Decimal(".01")) if spend is not None and click_count else None
+        ctr = (click_count * 100 / impressions).quantize(Decimal(".01")) if click_count is not None and impressions else None
+        rows.append({"platform_cpm_gbp": str(cpm) if cpm is not None else None,
+            "platform_all_click_cpc_gbp": str(cpc) if cpc is not None else None,
+            "platform_all_click_ctr_percent": str(ctr) if ctr is not None else None,
+            "campaign_id": cid, "name": p.get("campaign_name"),
             "platform_spend_gbp": str(spend) if spend is not None else None,
             "platform_clicks": clicks, "platform_impressions": p.get("impressions"),
             "platform_date_start": p.get("date_start"), "platform_date_stop": p.get("date_stop"),
@@ -46,7 +54,7 @@ def review_campaigns(platform, crm):
             "crm_recorded_payments_gbp": c.get("recorded_collected_revenue_gbp") if c else None,
             "review_action": action, "budget_change_gbp": None})
     return {"ready": True, "campaigns": rows, "spend_changes_authorised": False,
-        "basis": "Exact external campaign ID match only. Meta dates and CRM attribution cohorts differ; no period CPL, ROAS, profit or winner inferred. 100 clicks is a review heuristic, not statistical significance."}
+        "basis": "Exact external campaign ID match only. Meta dates and CRM attribution cohorts differ; no period CPL, ROAS, profit or winner inferred. Click metrics include all platform clicks, not verified website visits. 100 clicks is a review heuristic, not statistical significance. No automatic customer follow-ups."}
 
 
 async def marketing_optimisation(db, days=7):
