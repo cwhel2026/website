@@ -24,6 +24,14 @@ async def proactive_finance_nudge(db: AsyncSession) -> str | None:
 
 async def answer_finance_question(db: AsyncSession, text: str) -> str | None:
     lower = text.lower()
+    if lower.strip() in ("/arthur", "arthur briefing", "financial health report"):
+        from app.services.finance.payment_intelligence import payment_review
+        from app.services.finance.financial_task_centre import build_financial_tasks
+
+        report = await payment_review(db)
+        reserves = await compute_tax_reserves(db)
+        tasks = await build_financial_tasks(db, limit=5)
+        return format_arthur_briefing(report, reserves, tasks)
     if lower.strip() in ("/paymentreview", "review incoming payments", "unmatched payments"):
         from app.services.finance.payment_intelligence import payment_review
 
@@ -77,3 +85,34 @@ async def answer_finance_question(db: AsyncSession, text: str) -> str | None:
             return "No urgent financial alerts right now."
         return "Financial alerts:\n" + "\n".join(f"• [{i['severity']}] {i['title']}: {i['detail'][:120]}" for i in issues[:5])
     return None
+
+def format_arthur_briefing(report: dict, reserves: dict, tasks: list[dict]) -> str:
+    from collections import Counter
+
+    counts = Counter(row["status"] for row in report["records"])
+    lines = [
+        "ARTHUR | FINANCIAL HEALTH",
+        "",
+        "Incoming payments (local records only)",
+        f"Unmatched payments sampled: {len(report['records'])}",
+        f"Reference candidates: {counts['reference_candidate']}",
+        f"Ambiguous candidates: {counts['review_required']}",
+        f"No candidate: {counts['unmatched']}",
+    ]
+    if report["transactions_truncated"] or report["invoices_truncated"]:
+        lines.append("Limited sample: additional records require review.")
+    reserve = reserves.get("recommended_reserve_gbp")
+    lines.extend(["", "Corporation tax reserve planning"])
+    if reserve is None:
+        lines.append("Unavailable until financial records are reconciled.")
+    else:
+        lines.append(f"Estimated reserve: £{reserve:,.2f}")
+        lines.append("Provisional estimate; not a bank transfer or final tax liability.")
+    lines.extend(["", "Priority actions"])
+    for task in tasks[:5]:
+        lines.append(f"• {task['title']} | {task['when']}")
+        lines.append(task["how"][:220])
+    if not tasks:
+        lines.append("No tasks returned; this does not confirm statutory compliance.")
+    lines.extend(["", "No payments, filings or customer messages initiated."])
+    return "\n".join(lines)[:3500]
